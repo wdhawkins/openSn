@@ -154,18 +154,36 @@ InitEnergyOrdered(DiscreteOrdinatesProblem& do_problem,
   }
 }
 
+/// Adds the P0 transfer into groupset group g from the groupset groups [0, g_end) of `source_at`.
+template <typename SourceAt>
+void
+AddTransfer(const SparseMatrix& S0,
+            const unsigned int gsi,
+            const unsigned int g,
+            const unsigned int g_end,
+            const SourceAt& source_at,
+            double& value)
+{
+  const auto& cols = S0.rowI_indices[gsi + g];
+  const auto& vals = S0.rowI_values[gsi + g];
+  for (size_t t = 0; t < cols.size(); ++t)
+    if (cols[t] >= gsi and cols[t] < gsi + g_end)
+      value += vals[t] * source_at(cols[t] - gsi);
+}
+
 /**
- * Energy-coupled counterpart of the assemble-solve-disassemble sequence. The residual source of
- * group g is the P0 scattering of `phi_change` from every groupset group into g. The groups are
- * then solved in energy order. Group g also receives the in-groupset scattering (and, with CSDA,
- * the slowing-down) of the corrections of the groups above it, so the correction is coupled in
- * energy like the sweep. Upscatter of the corrections is not included.
+ * Solves the energy-coupled corrections in energy order and adds them to the scalar moments of
+ * `phi_new`. On entry `correction[g]` holds the volume source of groupset group g, and
+ * `lagged_source[g]`, if not empty, its face source. Group g also receives the in-groupset
+ * scattering (and, with CSDA, the slowing-down) of the corrections of the groups above it, so the
+ * correction is coupled in energy like the sweep. Upscatter of the corrections is not included.
+ * Each entry of `correction` is replaced by its group's correction.
  */
 void
-ApplyEnergyOrdered(DiscreteOrdinatesProblem& do_problem,
+SolveEnergyOrdered(DiscreteOrdinatesProblem& do_problem,
                    const LBSGroupset& groupset,
-                   std::span<const double> phi_change,
-                   const bool subtract_old_delayed_psi,
+                   std::vector<std::vector<double>>& correction,
+                   const std::vector<std::vector<double>>& lagged_source,
                    std::span<double> phi_new)
 {
   const auto grid = do_problem.GetGrid();
@@ -183,57 +201,6 @@ ApplyEnergyOrdered(DiscreteOrdinatesProblem& do_problem,
 
   const auto gsi = groupset.first_group;
   const auto gss = groupset.GetNumGroups();
-  const auto num_dofs = sdm.GetNumLocalDOFs(dphi_uk_man);
-
-  // Adds the P0 transfer into groupset group g from the groupset groups [0, g_end) of `source`.
-  const auto add_transfer = [&](const SparseMatrix& S0,
-                                const unsigned int g,
-                                const unsigned int g_end,
-                                const auto& source_at,
-                                double& value)
-  {
-    const auto& cols = S0.rowI_indices[gsi + g];
-    const auto& vals = S0.rowI_values[gsi + g];
-    for (size_t t = 0; t < cols.size(); ++t)
-      if (cols[t] >= gsi and cols[t] < gsi + g_end)
-        value += vals[t] * source_at(cols[t] - gsi);
-  };
-
-  // Scattering residual of every groupset group. Each entry is replaced by its group's correction
-  // once that group is solved.
-  std::vector<std::vector<double>> correction(gss, std::vector<double>(num_dofs, 0.0));
-  for (const auto& cell : grid->GetLocalCells())
-  {
-    const auto& transfer_matrices =
-      block_id_to_xs_map.at(cell->block_id)->GetTransferMatrices(adjoint);
-    if (transfer_matrices.empty())
-      continue;
-    const size_t num_nodes = sdm.GetCellMapping(*cell).GetNumNodes();
-    for (size_t i = 0; i < num_nodes; ++i)
-    {
-      const auto dphi_map = sdm.MapDOFLocal(*cell, i, dphi_uk_man, 0, 0);
-      const double* dphi = &phi_change[transport_views[cell->local_id].MapBlockDOF(i, 0, gsi)];
-      for (unsigned int g = 0; g < gss; ++g)
-        add_transfer(
-          transfer_matrices[0],
-          g,
-          gss,
-          [dphi](unsigned int gp) { return dphi[gp]; },
-          correction[g][dphi_map]);
-    }
-  }
-
-  // Face source of each group on the faces that read a lagged angular flux
-  std::vector<std::vector<double>> lagged_source;
-  if (HasDelayedAngularFlux(groupset))
-  {
-    lagged_source.assign(gss, std::vector<double>(num_dofs, 0.0));
-    TallyDelayedSource(do_problem,
-                       groupset,
-                       subtract_old_delayed_psi,
-                       [&](const Cell& cell, size_t i, unsigned int g, double value)
-                       { lagged_source[g][sdm.MapDOFLocal(cell, i, dphi_uk_man, 0, 0)] += value; });
-  }
 
   for (unsigned int g = 0; g < gss; ++g)
   {
@@ -255,8 +222,9 @@ ApplyEnergyOrdered(DiscreteOrdinatesProblem& do_problem,
         {
           const auto dphi_map = sdm.MapDOFLocal(*cell, i, dphi_uk_man, 0, 0);
           if (not transfer_matrices.empty())
-            add_transfer(
+            AddTransfer(
               transfer_matrices[0],
+              gsi,
               g,
               g,
               [&correction, dphi_map](unsigned int gp) { return correction[gp][dphi_map]; },
@@ -282,6 +250,100 @@ ApplyEnergyOrdered(DiscreteOrdinatesProblem& do_problem,
         phi_new_mapped[g] += correction[g][dphi_map];
     }
   }
+}
+
+/**
+ * Energy-coupled counterpart of the assemble-solve-disassemble sequence. The volume source of
+ * group g is the P0 scattering of `phi_change` from every groupset group into g. Faces that read a
+ * lagged angular flux add its face source. The groups are then solved by SolveEnergyOrdered.
+ */
+void
+ApplyEnergyOrdered(DiscreteOrdinatesProblem& do_problem,
+                   const LBSGroupset& groupset,
+                   std::span<const double> phi_change,
+                   const bool subtract_old_delayed_psi,
+                   std::span<double> phi_new)
+{
+  const auto grid = do_problem.GetGrid();
+  const auto& sdm = do_problem.GetSpatialDiscretization();
+  const auto& transport_views = do_problem.GetCellTransportViews();
+  const auto& block_id_to_xs_map = do_problem.GetBlockID2XSMap();
+  const bool adjoint = do_problem.GetOptions().adjoint;
+  const auto& dphi_uk_man = groupset.wgdsa_group_solvers.front()->GetUnknownStructure();
+
+  const auto gsi = groupset.first_group;
+  const auto gss = groupset.GetNumGroups();
+  const auto num_dofs = sdm.GetNumLocalDOFs(dphi_uk_man);
+
+  // Scattering residual of every groupset group
+  std::vector<std::vector<double>> correction(gss, std::vector<double>(num_dofs, 0.0));
+  for (const auto& cell : grid->GetLocalCells())
+  {
+    const auto& transfer_matrices =
+      block_id_to_xs_map.at(cell->block_id)->GetTransferMatrices(adjoint);
+    if (transfer_matrices.empty())
+      continue;
+    const size_t num_nodes = sdm.GetCellMapping(*cell).GetNumNodes();
+    for (size_t i = 0; i < num_nodes; ++i)
+    {
+      const auto dphi_map = sdm.MapDOFLocal(*cell, i, dphi_uk_man, 0, 0);
+      const double* dphi = &phi_change[transport_views[cell->local_id].MapBlockDOF(i, 0, gsi)];
+      for (unsigned int g = 0; g < gss; ++g)
+        AddTransfer(
+          transfer_matrices[0],
+          gsi,
+          g,
+          gss,
+          [dphi](unsigned int gp) { return dphi[gp]; },
+          correction[g][dphi_map]);
+    }
+  }
+
+  // Face source of each group on the faces that read a lagged angular flux
+  std::vector<std::vector<double>> lagged_source;
+  if (HasDelayedAngularFlux(groupset))
+  {
+    lagged_source.assign(gss, std::vector<double>(num_dofs, 0.0));
+    TallyDelayedSource(do_problem,
+                       groupset,
+                       subtract_old_delayed_psi,
+                       [&](const Cell& cell, size_t i, unsigned int g, double value)
+                       { lagged_source[g][sdm.MapDOFLocal(cell, i, dphi_uk_man, 0, 0)] += value; });
+  }
+
+  SolveEnergyOrdered(do_problem, groupset, correction, lagged_source, phi_new);
+}
+
+/// Energy-coupled WGDSA with a given volume source (scalar moments of `residual`).
+void
+ApplyEnergyOrderedFromResidual(DiscreteOrdinatesProblem& do_problem,
+                               const LBSGroupset& groupset,
+                               std::span<const double> residual,
+                               std::span<double> phi_new)
+{
+  const auto grid = do_problem.GetGrid();
+  const auto& sdm = do_problem.GetSpatialDiscretization();
+  const auto& transport_views = do_problem.GetCellTransportViews();
+  const auto& dphi_uk_man = groupset.wgdsa_group_solvers.front()->GetUnknownStructure();
+
+  const auto gsi = groupset.first_group;
+  const auto gss = groupset.GetNumGroups();
+  const auto num_dofs = sdm.GetNumLocalDOFs(dphi_uk_man);
+
+  std::vector<std::vector<double>> correction(gss, std::vector<double>(num_dofs, 0.0));
+  for (const auto& cell : grid->GetLocalCells())
+  {
+    const size_t num_nodes = sdm.GetCellMapping(*cell).GetNumNodes();
+    for (size_t i = 0; i < num_nodes; ++i)
+    {
+      const auto dphi_map = sdm.MapDOFLocal(*cell, i, dphi_uk_man, 0, 0);
+      const double* r = &residual[transport_views[cell->local_id].MapBlockDOF(i, 0, gsi)];
+      for (unsigned int g = 0; g < gss; ++g)
+        correction[g][dphi_map] = r[g];
+    }
+  }
+
+  SolveEnergyOrdered(do_problem, groupset, correction, {}, phi_new);
 }
 
 } // namespace
@@ -445,6 +507,24 @@ WGDSA::Apply(DiscreteOrdinatesProblem& do_problem,
                        { lagged_source[sdm.MapDOFLocal(cell, i, dphi_uk_man, 0, g)] += value; });
     groupset.wgdsa_solver->AddToRHS(lagged_source);
   }
+  groupset.wgdsa_solver->Solve(delta_phi_local);
+  DisassembleDeltaPhiVector(do_problem, groupset, delta_phi_local, phi_new);
+}
+
+void
+WGDSA::ApplyFromResidual(DiscreteOrdinatesProblem& do_problem,
+                         const LBSGroupset& groupset,
+                         std::span<const double> residual,
+                         std::span<double> phi_new)
+{
+  if (not groupset.wgdsa_group_solvers.empty())
+  {
+    ApplyEnergyOrderedFromResidual(do_problem, groupset, residual, phi_new);
+    return;
+  }
+
+  auto delta_phi_local = WGSCopyOnlyPhi0(do_problem, groupset, residual);
+  groupset.wgdsa_solver->Assemble_b(delta_phi_local);
   groupset.wgdsa_solver->Solve(delta_phi_local);
   DisassembleDeltaPhiVector(do_problem, groupset, delta_phi_local, phi_new);
 }

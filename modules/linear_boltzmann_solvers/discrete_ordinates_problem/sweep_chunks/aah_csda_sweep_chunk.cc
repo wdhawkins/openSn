@@ -105,6 +105,8 @@ AAHCSDASweepChunk::Sweep(AngleSet& angle_set)
 
     const auto& xs = xs_.at(cell.block_id);
     const auto& sigma_t = xs->GetSigmaTotal();
+    const double* sigma_t_shift =
+      total_xs_shift_ ? total_xs_shift_->at(cell.block_id).data() : nullptr;
     const auto csda_data = MakeCSDAMaterialData(*xs, energy_);
 
     const auto& unit_mats = unit_cell_matrices_[cell_local_id];
@@ -206,7 +208,7 @@ AAHCSDASweepChunk::Sweep(AngleSet& angle_set)
 
       for (size_t gsg = 0; gsg < gs_size; ++gsg)
       {
-        const double sigma_tg = sigma_t[gs_gi + gsg];
+        const double sigma_tg = sigma_t[gs_gi + gsg] - (sigma_t_shift ? sigma_t_shift[gsg] : 0.0);
 
         if (charged_groups_[gs_gi + gsg])
         {

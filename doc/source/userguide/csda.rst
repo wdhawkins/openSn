@@ -388,6 +388,43 @@ The CSDA operator performs one diffusion solve per group, so
 ``wgdsa_direct_solve_threshold`` applies to the unknown count of a single
 group.
 
+Moment Multigrid
+================
+
+``apply_moment_multigrid`` corrects the low angular moments that DSA leaves
+uncorrected. After each sweep at the problem's scattering order :math:`L`, it
+performs one sweep of the error equation at each of the scattering orders
+:math:`L/2, L/4, \ldots, 1` (integer division), with the same quadrature and a
+within-group delta correction of the cross sections, and adds each level's
+correction to the moments up to its order. With ``apply_wgdsa`` the CSDA WGDSA
+correction is then computed from the residual of the last level. See
+:ref:`theory_csda_moment_multigrid`.
+
+.. code-block:: python
+
+   groupsets=[
+       {
+           "groups_from_to": (0, xs.num_groups - 1),
+           "angular_quadrature": quadrature,
+           "inner_linear_method": "petsc_gmres",
+           "l_abs_tol": 1.0e-10,
+           "apply_wgdsa": True,
+           "apply_moment_multigrid": True,
+       },
+   ]
+
+It requires ``csda_enabled`` and a scattering order of at least 2, and works
+with both ``classic_richardson`` and the Krylov methods, where it is the
+preconditioner. Each iteration costs :math:`1+\lfloor\log_2 L\rfloor` sweeps,
+four at P15. The levels are fixed by the scattering order of the angular
+quadrature, so the gain is largest for a high-order expansion: from P15, the
+multigrid with WGDSA reduces the spectral radius of a CEPXS-BFP aluminum
+library from 0.99 (source iteration) and 0.96 (WGDSA) to 0.57, and from P7 to
+0.82. From P5 and P3 the multigrid reduces it to 0.88 and 0.92, and WGDSA does
+not reduce it further. Problems dominated by lagged angular fluxes, such as
+an optically thin slab between reflecting boundaries, gain less, since the
+lagged fluxes receive only the scalar part of the correction.
+
 Convergence and Verification
 ============================
 

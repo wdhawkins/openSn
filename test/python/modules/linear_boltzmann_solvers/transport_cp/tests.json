@@ -490,6 +490,25 @@
     ]
   },
   {
+    "file": "csda_moment_multigrid_convergence.py",
+    "comment": "CSDA moment multigrid from P15 and P7: iteration counts of the infinite-medium Fourier analysis",
+    "num_procs": 2,
+    "checks": [
+      {
+        "type": "KeyValuePair",
+        "key": "MMG_P15_ITERATIONS=",
+        "goldvalue": 157,
+        "abs_tol": 2
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "MMG_P7_ITERATIONS=",
+        "goldvalue": 174,
+        "abs_tol": 2
+      }
+    ]
+  },
+  {
     "file": "transport_1d_cepxs_iii1a.py",
     "comment": "1D plastic CEPXS benchmark with CSDA charge deposition and balance outputs",
     "num_procs": 4,
@@ -593,6 +612,108 @@
       "apply_wgdsa=True"
     ],
     "outfileprefix": "transport_1d_cepxs_iii1a_wgdsa",
+    "num_procs": 4,
+    "checks": [
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_STANDARD_DEPOSITED_ELECTRONS=",
+        "goldvalue": 9.814879686351e-01,
+        "abs_tol": 1e-10
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_DEPOSITED_ELECTRONS=",
+        "goldvalue": 9.775572676834e-01,
+        "abs_tol": 1e-10
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_AUG_TOTAL=",
+        "goldvalue": 9.775572676584e-01,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_TERM_TOTAL=",
+        "goldvalue": 5.988448410753e+00,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_BALANCE_PARTICLE_DEP=",
+        "goldvalue": 5.988448410753e+00,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_BALANCE_PARTICLE=",
+        "goldvalue": 3.741884579966e-11,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CEPXS_ENERGY_DEP=",
+        "goldvalue": 9.901467441745e-01,
+        "abs_tol": 1e-9
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_ENERGY_DEPOSITION_CLOSURE=",
+        "goldvalue": 0.0,
+        "abs_tol": 1e-9
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_BALANCE_ENERGY=",
+        "goldvalue": 0.0,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_AUG_NORM_AT_0p05_GCM2=",
+        "goldvalue": 4.011264858518e-01,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_AUG_NORM_AT_0p1_GCM2=",
+        "goldvalue": 9.737448969273e-01,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_AUG_NORM_AT_0p2_GCM2=",
+        "goldvalue": 2.836725749645e+00,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_AUG_NORM_AT_0p3_GCM2=",
+        "goldvalue": 4.499440134927e+00,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_AUG_NORM_AT_0p4_GCM2=",
+        "goldvalue": 1.719037179016e+00,
+        "abs_tol": 1e-7
+      },
+      {
+        "type": "KeyValuePair",
+        "key": "III1A_CSDA_AUG_NORM_AT_0p5_GCM2=",
+        "goldvalue": 5.177471452489e-02,
+        "abs_tol": 1e-7
+      }
+    ]
+  },
+  {
+    "file": "transport_1d_cepxs_iii1a.py",
+    "comment": "1D plastic CEPXS benchmark with CSDA moment multigrid and WGDSA; same references as the unaccelerated case",
+    "args": [
+      "apply_wgdsa=True",
+      "apply_moment_multigrid=True"
+    ],
+    "outfileprefix": "transport_1d_cepxs_iii1a_mmg",
     "num_procs": 4,
     "checks": [
       {

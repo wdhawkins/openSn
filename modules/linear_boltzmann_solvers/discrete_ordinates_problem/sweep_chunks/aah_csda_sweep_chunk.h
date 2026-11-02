@@ -19,9 +19,11 @@ public:
   void Sweep(AngleSet& angle_set) override;
   void ZeroDestinationPhi() override;
   void SetDestinationsFromAngularFlux(const AngleAggregation& angle_agg) override;
+  void SetTotalXSShift(const TotalXSShift* shift) override { total_xs_shift_ = shift; }
 
 private:
   DiscreteOrdinatesProblem& problem_;
+  const TotalXSShift* total_xs_shift_ = nullptr;
   std::vector<double>& destination_phi_e_;
   /// Energy-slope angular flux by (local cell, direction, groupset group), stored only for
   /// SetDestinationsFromAngularFlux.

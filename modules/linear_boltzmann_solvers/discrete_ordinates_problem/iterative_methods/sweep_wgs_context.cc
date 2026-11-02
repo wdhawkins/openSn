@@ -139,7 +139,7 @@ SweepWGSContext::SetPreconditioner(KSP& solver)
   PC pc = nullptr;
   OpenSnPETScCall(KSPGetPC(ksp, &pc));
 
-  if (groupset.apply_wgdsa or groupset.apply_tgdsa)
+  if (groupset.apply_wgdsa or groupset.apply_tgdsa or groupset.apply_moment_multigrid)
   {
     OpenSnPETScCall(PCSetType(pc, PCSHELL));
     OpenSnPETScCall(PCShellSetApply(pc, (PCShellPtr)WGDSA_TGDSA_PreConditionerMult));
@@ -221,11 +221,13 @@ SweepWGSContext::RebuildsFluxAfterSolve() const
 {
   // Krylov methods need the final sweep to recover the actual solution. CSDA problems also need it
   // with classic Richardson to refresh angular, energy-slope, and outflow data from the final
-  // scalar iterate. A time step defers it to AdvanceAngularFlux, so the solver keeps its solution
-  // in phi_new until then.
+  // scalar iterate, and moment multigrid needs it to replace the angular flux and outflows of its
+  // coarse sweeps. A time step defers it to AdvanceAngularFlux, so the solver keeps its solution in
+  // phi_new until then.
   if (defer_final_sweep_)
     return false;
-  return (groupset.iterative_method == LinearSystemSolver::IterativeMethod::CLASSIC_RICHARDSON and
+  return groupset.apply_moment_multigrid or
+         (groupset.iterative_method == LinearSystemSolver::IterativeMethod::CLASSIC_RICHARDSON and
           do_problem.GetOptions().csda_enabled) or
          groupset.iterative_method == LinearSystemSolver::IterativeMethod::PETSC_GMRES or
          groupset.iterative_method == LinearSystemSolver::IterativeMethod::PETSC_FGMRES or

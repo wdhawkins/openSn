@@ -63,6 +63,18 @@ public:
                     bool subtract_old_delayed_psi,
                     std::span<double> phi_new);
 
+  /**
+   * Adds the WGDSA correction driven by a given residual source to the scalar moments of
+   * `phi_new`. Both are the groupset's block of the flux-moment layout. The scalar moments of
+   * `residual` hold the residual source of each groupset group, for example the scattering of a
+   * moment correction. An energy-coupled operator is solved in energy order as in Apply(). Unlike
+   * Apply(), it adds no face source for lagged angular fluxes.
+   */
+  static void ApplyFromResidual(DiscreteOrdinatesProblem& do_problem,
+                                const LBSGroupset& groupset,
+                                std::span<const double> residual,
+                                std::span<double> phi_new);
+
   /// Cleans up memory consuming items.
   static void CleanUp(LBSGroupset& groupset);
 

@@ -20,7 +20,8 @@ so the local field is divided by both the deposited-electron count and the
 material density before plotting against depth in g/cm^2.
 
 With `apply_wgdsa=True` (console argument), the CSDA case also applies the CSDA
-WGDSA preconditioner. The converged result must match the unaccelerated one.
+WGDSA preconditioner, and with `apply_moment_multigrid=True` the moment-space
+multigrid preconditioner. The converged result must match the unaccelerated one.
 """
 
 import csv
@@ -142,7 +143,7 @@ def normalize_profile(profile, denominator, rho_g_cm3):
 
 
 def run_case(label, xs_filename, csda_enabled, grid, slab_thickness_cm, rho_g_cm3, num_cells,
-             apply_wgdsa=False):
+             apply_wgdsa=False, apply_moment_multigrid=False):
     xs = MultiGroupXS()
     xs.LoadFromCEPXS(resolve_xs_filename(xs_filename), material_id=0, csda_format=csda_enabled)
 
@@ -162,6 +163,7 @@ def run_case(label, xs_filename, csda_enabled, grid, slab_thickness_cm, rho_g_cm
                 "l_max_its": 5000,
                 "apply_wgdsa": apply_wgdsa,
                 "wgdsa_l_abs_tol": 1.0e-12,
+                "apply_moment_multigrid": apply_moment_multigrid,
             },
         ],
         xs_map=[{"block_ids": [0], "xs": xs}],
@@ -295,6 +297,7 @@ def write_csv(path, columns):
 
 if __name__ == "__main__":
     apply_wgdsa = bool(globals().get("apply_wgdsa", False))
+    apply_moment_multigrid = bool(globals().get("apply_moment_multigrid", False))
     rho_g_cm3 = 1.0
     areal_thickness_g_cm2 = 0.5
     slab_thickness_cm = areal_thickness_g_cm2 / rho_g_cm3
@@ -323,6 +326,7 @@ if __name__ == "__main__":
         rho_g_cm3,
         num_cells,
         apply_wgdsa=apply_wgdsa,
+        apply_moment_multigrid=apply_moment_multigrid,
     )
 
     if rank == 0:

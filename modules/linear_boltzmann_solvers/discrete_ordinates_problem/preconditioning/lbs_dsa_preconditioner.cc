@@ -6,6 +6,8 @@
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/iterative_methods/wgs_context.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/wgdsa.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/tgdsa.h"
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/moment_multigrid.h"
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/iterative_methods/sweep_wgs_context.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/lbs_problem.h"
 #include "modules/diffusion/diffusion_mip_solver.h"
 #include "framework/math/petsc_utils/petsc_utils.h"
@@ -23,10 +25,10 @@ namespace
 {
 
 /**
- * Applies WGDSA/TGDSA to the groupset vector `phi_input` (flux moments followed by the lagged
- * angular unknowns) and writes the result to `pc_output`, which may be `phi_input`. The flux part
- * is accelerated in place in `pc_output`. The scalar-flux correction is also applied, as an
- * isotropic angular correction, to the lagged boundary angular fluxes.
+ * Applies moment multigrid, WGDSA, or TGDSA to the groupset vector `phi_input` (flux moments
+ * followed by the lagged angular unknowns) and writes the result to `pc_output`, which may be
+ * `phi_input`. The flux part is accelerated in place in `pc_output`. The scalar-flux correction is
+ * also applied, as an isotropic angular correction, to the lagged boundary angular fluxes.
  */
 void
 ApplyDSAPreconditioner(WGSContext& gs_context, Vec phi_input, Vec pc_output)
@@ -66,8 +68,17 @@ ApplyDSAPreconditioner(WGSContext& gs_context, Vec phi_input, Vec pc_output)
   if (correct_delayed_psi and in_place)
     delta_phi.assign(phi.begin(), phi.end());
 
+  // Apply moment multigrid, with WGDSA on its last level. The lagged part of the input vector is
+  // in the new lagged angular fluxes.
+  if (groupset.apply_moment_multigrid)
+  {
+    MomentMultigrid::Apply(dynamic_cast<SweepWGSContext&>(gs_context),
+                           phi,
+                           groupset.angle_agg->GetNewDelayedAngularDOFsAsSTLVector(),
+                           phi);
+  }
   // Apply WGDSA
-  if (groupset.apply_wgdsa)
+  else if (groupset.apply_wgdsa)
   {
     CALI_CXX_MARK_SCOPE("Acceleration/WGDSA");
 

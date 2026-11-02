@@ -75,6 +75,8 @@ public:
   /// Couple the WGDSA corrections of the groupset groups in energy (see wgdsa_group_solvers).
   bool wgdsa_energy_coupling;
   bool apply_tgdsa;
+  /// Moment-space multigrid; see MomentMultigrid.
+  bool apply_moment_multigrid;
   unsigned int wgdsa_max_iters;
   unsigned int tgdsa_max_iters;
   double wgdsa_tol;

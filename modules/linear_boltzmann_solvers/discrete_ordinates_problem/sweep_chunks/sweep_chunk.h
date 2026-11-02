@@ -14,6 +14,7 @@
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/psi_storage/psi_local_storage.h"
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <span>
 #include <utility>
 #include <vector>
@@ -143,6 +144,16 @@ public:
 
   /// Returns whether the chunk sweeps a step of the time-dependent theta scheme.
   virtual bool IsTimeDependent() const { return false; }
+
+  /// Total cross-section shift by block id, then groupset group.
+  using TotalXSShift = std::map<unsigned int, std::vector<double>>;
+
+  /**
+   * Subtracts `shift` from the total cross section in the following sweeps, or removes the shift
+   * when `shift` is null. The shift must outlive its use. Only the CSDA sweep chunk supports a
+   * shift; the others reject a non-null one.
+   */
+  virtual void SetTotalXSShift(const TotalXSShift* shift);
 
   /**
    * Overwrite this groupset's scalar flux moments and outflows with sums over the stored angular

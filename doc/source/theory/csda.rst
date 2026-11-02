@@ -283,6 +283,82 @@ diverge.
 
 Two-grid DSA has no CSDA operator and is rejected for CSDA problems.
 
+.. _theory_csda_moment_multigrid:
+
+Moment-space multigrid
+----------------------
+
+Charged-particle scattering is forward peaked, so the slowly converging error of
+source iteration is not confined to the scalar flux: the scattering ratio of
+every moment :math:`\sigma_{\ell,g\rightarrow g}/\sigma_{t,g}` is close to one
+for low :math:`\ell`. ``apply_moment_multigrid`` corrects the low moments with
+the angular multigrid of :cite:t:`morel1991angular`, using the same
+quadrature at every level.
+
+Write one sweep of a groupset with scattering order :math:`L` as
+:math:`\mathbf{H}\Psi=\mathbf{M}(\boldsymbol{\Sigma}\Phi^{k}+Q)`, where
+:math:`\mathbf{H}` is the streaming, collision, and CSDA operator of the
+sweep, :math:`\mathbf{M}` the moment-to-discrete operator, and
+:math:`\boldsymbol{\Sigma}` the in-groupset scattering of the moments
+:math:`\ell\le L`. The error :math:`\epsilon=\Phi-\Phi^{k+1/2}` of the swept
+moments satisfies
+
+.. math::
+
+   \left(\mathbf{H}-\mathbf{M}\boldsymbol{\Sigma}\right)\epsilon
+   =\mathbf{M}r_0,
+   \qquad
+   r_0=\boldsymbol{\Sigma}\,\delta\Phi,
+
+with :math:`\delta\Phi=\Phi^{k+1/2}-\Phi^{k}` the change of the moments over the
+sweep (the preconditioned vector when the multigrid preconditions a Krylov
+solve). The coarse levels have scattering orders
+:math:`L_k=\lfloor L/2^k\rfloor` down to :math:`L_k=1`. Level :math:`k`
+approximates the error equation by one sweep from a zero initial error,
+
+.. math::
+
+   \left(\mathbf{H}-\delta_k\right)\epsilon_k=\mathbf{M}\,r_{k-1}^{(L_k)},
+   \qquad
+   \delta_{k,g}=\max\left(\sigma_{L_k+1,g\rightarrow g},\,0\right),
+
+where :math:`r^{(L_k)}` keeps the moments :math:`\ell\le L_k`, and
+:math:`\delta_k` is subtracted from the total cross section of every group
+:math:`g` in the sweep. The correction :math:`\epsilon_k` is added to the
+moments :math:`\ell\le L_k` of the iterate only, and the residual of the level,
+
+.. math::
+
+   r_k=\left(\boldsymbol{\Sigma}-\delta_k\right)\epsilon_k^{(L_k)},
+
+with :math:`\delta_k` subtracted from every within-group scattering moment, is
+the source of the next level. The within-group delta correction
+:math:`\delta_k` is the extended transport correction of the truncated
+expansion: it removes the part of the scattering kernel that moments
+:math:`\ell\le L_k` represent worst, and it leaves the absorption cross section
+:math:`\sigma_t-\sigma_{0,g\rightarrow g}` and the transport cross section
+:math:`\sigma_t-\sigma_{1,g\rightarrow g}` unchanged. The diffusion operator of
+:ref:`theory_csda_wgdsa` is therefore also the P1 approximation of the
+delta-corrected equation of the last level, so with ``apply_wgdsa`` the scalar
+moment of its residual :math:`r_k` drives the WGDSA correction of equation
+:eq:`csda-wgdsa` in place of :math:`\boldsymbol{\Sigma}\,\delta\Phi`.
+
+The lagged angular fluxes of opposing reflecting boundaries and broken cycles
+are unknowns of the iteration as well. Each coarse sweep reads, as its lagged
+incoming flux, the change of the lagged fluxes over the fine sweep (first
+level) or the lagged fluxes written by the previous coarse sweep, which is the
+lagged part of the same error equation. Afterwards, the lagged fluxes receive
+the scalar-flux part of the total correction as an isotropic correction, as for
+DSA; their anisotropic error is not corrected. Problems whose transport is
+dominated by lagged fluxes, such as an optically thin slab between reflecting
+boundaries, therefore gain less from the multigrid levels than optically thick
+ones.
+
+The coarse sweeps leave the iterate's angular flux, energy slopes, and outflow
+tallies to be rebuilt by the final sweep of the solve. One iteration costs
+:math:`1+\lfloor\log_2 L\rfloor` sweeps. The corrections vanish when the
+iteration converges, so they do not change the converged solution.
+
 Deposited-energy fields
 -----------------------
 

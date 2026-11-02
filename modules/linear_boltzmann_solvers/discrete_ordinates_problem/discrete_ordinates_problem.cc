@@ -496,6 +496,22 @@ DiscreteOrdinatesProblem::CheckConfigurationErrors(std::vector<std::string>& err
       errors.emplace_back("Groupset " + std::to_string(groupset.id) +
                           ": wgdsa_energy_coupling requires apply_wgdsa.");
 
+  // Moment multigrid sweeps with a delta-corrected total cross section, which only the CSDA sweep
+  // supports, and its first coarse level is half the scattering order.
+  for (const auto& groupset : groupsets_)
+  {
+    if (not groupset.apply_moment_multigrid)
+      continue;
+    if (not options_.csda_enabled)
+      errors.emplace_back("Groupset " + std::to_string(groupset.id) +
+                          ": apply_moment_multigrid requires csda_enabled.");
+    if (scattering_order_ < 2)
+      errors.emplace_back("Groupset " + std::to_string(groupset.id) +
+                          ": apply_moment_multigrid requires a scattering order of at least 2, "
+                          "but it is " +
+                          std::to_string(scattering_order_) + ".");
+  }
+
   // Quadratures: every groupset needs one, with a common scattering order and the mesh dimension.
   const auto grid_dim = grid_->GetDimension();
   for (const auto& groupset : groupsets_)

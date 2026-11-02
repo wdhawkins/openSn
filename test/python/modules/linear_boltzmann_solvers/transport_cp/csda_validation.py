@@ -5,14 +5,15 @@
 """CSDA restrictions that must hold after construction as well as during it.
 
 Checks that a CSDA problem rejects an uncollided flux file, time-dependent mode, CBC
-sweeps, and two-grid DSA at construction, accepts within-group DSA, rejects a later switch
-to adjoint or time-dependent mode, is rejected by the k-eigenvalue solvers, and rejects
-replacement cross sections whose charged-particle block would be split across groupsets or
-whose group count does not match the problem. An electron block directly above a positron
-block is rejected because the two would form one slowing-down range. Supplied material
-energy structures must agree, and at least one is required. All rejections must be
-ValueErrors. Each rejected call must leave the problem unchanged, so the original problem
-must still solve to a converged particle and energy balance afterward.
+sweeps, and two-grid DSA at construction, accepts within-group DSA, rejects moment multigrid
+below scattering order 2 or without CSDA, rejects a later switch to adjoint or time-dependent
+mode, is rejected by the k-eigenvalue solvers, and rejects replacement cross sections whose
+charged-particle block would be split across groupsets or whose group count does not match the
+problem. An electron block directly above a positron block is rejected because the two would
+form one slowing-down range. Supplied material energy structures must agree, and at least one
+is required. All rejections must be ValueErrors. Each rejected call must leave the problem
+unchanged, so the original problem must still solve to a converged particle and energy balance
+afterward.
 """
 
 import os
@@ -143,6 +144,17 @@ expect_rejected(
 groupsets = problem_args()["groupsets"]
 groupsets[1] = dict(groupsets[1], apply_wgdsa=True)
 DiscreteOrdinatesProblem(**problem_args(groupsets=groupsets))
+
+# Moment multigrid needs a coarse level, half the scattering order, and CSDA.
+groupsets = problem_args()["groupsets"]
+groupsets[1] = dict(groupsets[1], apply_moment_multigrid=True)
+expect_rejected(
+    lambda: DiscreteOrdinatesProblem(**problem_args(groupsets=groupsets)),
+    "Groupset 1: apply_moment_multigrid requires a scattering order of at least 2, but it is 0",
+    "apply_moment_multigrid scattering order")
+expect_rejected(
+    lambda: DiscreteOrdinatesProblem(**problem_args(groupsets=groupsets, options={})),
+    "Groupset 1: apply_moment_multigrid requires csda_enabled", "apply_moment_multigrid CSDA")
 
 # CSDA requires at least one material to supply energy bounds.
 unbounded = MultiGroupXS()

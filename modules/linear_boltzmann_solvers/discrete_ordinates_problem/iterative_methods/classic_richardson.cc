@@ -7,6 +7,7 @@
 #include "modules/linear_boltzmann_solvers/lbs_problem/iterative_methods/iteration_logging.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/wgdsa.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/tgdsa.h"
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/moment_multigrid.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/lbs_problem.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/vecops/lbs_vecops.h"
 #include "modules/diffusion/diffusion_mip_solver.h"
@@ -105,15 +106,24 @@ ClassicRichardson::Solve()
     // Scalar flux before acceleration, to form the DSA correction applied to the lagged angular
     // fluxes.
     const bool correct_delayed_psi =
-      (groupset.apply_wgdsa or groupset.apply_tgdsa) and not psi_old_.empty();
+      (groupset.apply_wgdsa or groupset.apply_tgdsa or groupset.apply_moment_multigrid) and
+      not psi_old_.empty();
     if (correct_delayed_psi)
     {
       const auto phi_new = std::as_const(do_problem.GetPhiNewLocal()).Block(block);
       phi_unaccelerated_.assign(phi_new.begin(), phi_new.end());
     }
 
+    // Apply moment multigrid, with WGDSA on its last level
+    if (groupset.apply_moment_multigrid)
+    {
+      MomentMultigrid::Apply(dynamic_cast<SweepWGSContext&>(*gs_context_ptr),
+                             ComputePhiChange(),
+                             groupset.angle_agg->GetNewDelayedAngularDOFsAsSTLVector() - psi_old_,
+                             do_problem.GetPhiNewLocal().Block(block));
+    }
     // Apply WGDSA
-    if (groupset.apply_wgdsa)
+    else if (groupset.apply_wgdsa)
     {
       CALI_CXX_MARK_SCOPE("Acceleration/WGDSA");
 

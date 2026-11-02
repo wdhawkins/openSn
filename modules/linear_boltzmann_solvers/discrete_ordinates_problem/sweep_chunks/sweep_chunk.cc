@@ -32,6 +32,13 @@ SweepChunk::SetCell(Cell const* cell_ptr)
 }
 
 void
+SweepChunk::SetTotalXSShift(const TotalXSShift* shift)
+{
+  OpenSnLogicalErrorIf(shift != nullptr,
+                       "SweepChunk::SetTotalXSShift is not implemented for this sweep chunk.");
+}
+
+void
 SweepChunk::ZeroDestinationPhi()
 {
   FetchFluxBlocks();

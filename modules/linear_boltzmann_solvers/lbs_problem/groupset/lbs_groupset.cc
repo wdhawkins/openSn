@@ -88,6 +88,13 @@ LBSGroupset::GetInputParameters()
                               "incoming flux, WGDSA imposes the inward partial current of the "
                               "change of the lagged flux.");
 
+  // Moment multigrid
+  params.AddOptionalParameter("apply_moment_multigrid",
+                              false,
+                              "Flag to turn on moment-space multigrid for this groupset: after "
+                              "each sweep, error sweeps at successively halved scattering orders "
+                              "correct the low flux moments. CSDA problems only.");
+
   // TG DSA options
   params.AddOptionalParameter(
     "apply_tgdsa", false, "Flag to turn on Two-Grid Acceleration for this groupset");
@@ -187,6 +194,7 @@ LBSGroupset::Init(int aid)
   apply_wgdsa = false;
   wgdsa_energy_coupling = false;
   apply_tgdsa = false;
+  apply_moment_multigrid = false;
   wgdsa_max_iters = 30;
   tgdsa_max_iters = 30;
   wgdsa_tol = 1.0e-4;
@@ -272,6 +280,7 @@ LBSGroupset::LBSGroupset( // NOLINT(cppcoreguidelines-pro-type-member-init)
   apply_wgdsa = params.GetParamValue<bool>("apply_wgdsa");
   wgdsa_energy_coupling = params.GetParamValue<bool>("wgdsa_energy_coupling");
   apply_tgdsa = params.GetParamValue<bool>("apply_tgdsa");
+  apply_moment_multigrid = params.GetParamValue<bool>("apply_moment_multigrid");
 
   wgdsa_tol = params.GetParamValue<double>("wgdsa_l_abs_tol");
   tgdsa_tol = params.GetParamValue<double>("tgdsa_l_abs_tol");

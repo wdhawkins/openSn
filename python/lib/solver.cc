@@ -1508,6 +1508,13 @@ WrapLBS(py::module& slv)
               boundaries are zero-current, except that on a reflecting boundary that lags
               its incoming flux, WGDSA imposes the inward partial current of the change of
               the lagged flux.
+          - apply_moment_multigrid: bool, default=False
+              Enable moment-space multigrid for this groupset (requires ``csda_enabled`` and a
+              scattering order L of at least 2). After each sweep, one error sweep at each of the
+              scattering orders L/2, L/4, ..., 1, with the same quadrature and delta-corrected
+              cross sections, corrects the flux moments up to that order. With ``apply_wgdsa``,
+              WGDSA is applied to the residual of the last level. Each iteration costs
+              1 + floor(log2(L)) sweeps. See :ref:`theory_csda_moment_multigrid`.
           - apply_tgdsa: bool, default=False
               Enable two-grid DSA for this groupset. After each groupset iteration (after
               WGDSA), one energy-collapsed diffusion solve corrects the error mode that the
