@@ -1,0 +1,14 @@
+title
+ W Brem
+cutoff 0.5
+energy 100.0
+legendre 15
+electrons
+ linear 50
+photons
+ log 30
+positrons
+electron-source
+ full-coupling
+material w
+print-all

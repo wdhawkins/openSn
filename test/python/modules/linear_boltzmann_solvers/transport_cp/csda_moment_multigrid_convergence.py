@@ -17,7 +17,8 @@ delta_g = max(sigma_{L_k+1,gg}, 0) at level L_k) gives spectral radii 0.8470 (P1
 source iteration has 0.9917. Iterating that infinite-medium error operator from a zero initial
 guess with OpenSn's convergence test (the pointwise change relative to the local scalar flux, with
 the rate estimate of ConvergenceRateEstimator) needs 152 (P15) and 169 (P7) iterations to
-l_abs_tol = 1e-10.
+l_abs_tol = 1e-10. tools/developer/csda_angular_multigrid/model/mmg_test_reference.py computes
+these values and the infinite-medium solution below.
 
 The test prints the iteration counts, recovered from the sweep count (one fine sweep and one sweep
 per coarse level per iteration, plus the final sweep). Without the delta correction neither case
