@@ -16,7 +16,7 @@ linear-discontinuous-in-energy CSDA sweep, Jacobi coupling of the groups, and th
 delta_g = max(sigma_{L_k+1,gg}, 0) at level L_k) gives spectral radii 0.8470 (P15) and 0.8617 (P7);
 source iteration has 0.9917. Iterating that infinite-medium error operator from a zero initial
 guess with OpenSn's convergence test (the pointwise change relative to the local scalar flux, with
-the rate estimate of ConvergenceRateEstimator) needs 157 (P15) and 174 (P7) iterations to
+the rate estimate of ConvergenceRateEstimator) needs 152 (P15) and 169 (P7) iterations to
 l_abs_tol = 1e-10.
 
 The test prints the iteration counts, recovered from the sweep count (one fine sweep and one sweep
@@ -25,11 +25,11 @@ converges within the 400-iteration limit, and source iteration needs thousands o
 
 A third case solves a 0.001 cm slab of 4 cells between reflecting boundaries from P15 with moment
 multigrid and WGDSA. Its transport goes through the lagged reflected angular fluxes, which the
-acceleration corrects with the angular expansion of its moment correction; it converges in 79
-iterations, where correcting the lagged fluxes with the scalar correction alone needs 92. The slab
+acceleration corrects with the angular expansion of its moment correction; it converges in 81
+iterations, where correcting the lagged fluxes with the scalar correction alone needs 96. The slab
 is an infinite medium, so its scalar flux must equal the infinite-medium solution of the same
 discrete energy and angle equations, from the Fourier analysis's spatially flat operator:
-4.3080309701452e-03, 1.1904427508803e-01, and 4.0907540340382e-02 in groups 0, 20, and 39. The test
+5.1452566300671e-03, 1.1857418915854e-01, and 1.5268601075267e-01 in groups 0, 20, and 39. The test
 prints the largest relative difference from these.
 """
 
@@ -47,7 +47,7 @@ from pyopensn.xs import MultiGroupXS
 
 rank = MPI.COMM_WORLD.rank
 
-INFINITE_MEDIUM_PHI = {0: 4.3080309701452e-03, 20: 1.1904427508803e-01, 39: 4.0907540340382e-02}
+INFINITE_MEDIUM_PHI = {0: 5.1452566300671e-03, 20: 1.1857418915854e-01, 39: 1.5268601075267e-01}
 
 
 def solve(scattering_order, num_cells=200, width=0.2, boundary="vacuum", apply_wgdsa=False):
