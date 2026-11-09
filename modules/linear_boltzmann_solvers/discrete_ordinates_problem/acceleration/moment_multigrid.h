@@ -29,8 +29,9 @@ struct SweepWGSContext;
  * The lagged angular fluxes of the iteration (opposing reflecting boundaries and broken cycles)
  * enter each coarse sweep as its incoming flux: the change of the lagged fluxes over the fine
  * sweep for the first level, the lagged fluxes written by the previous coarse sweep below it.
- * The lagged fluxes themselves are corrected afterwards with the scalar-flux part of the total
- * correction, as for DSA.
+ * The lagged fluxes themselves are corrected afterwards: those of reflecting boundaries with the
+ * angular expansion of the total moment correction, those of broken cycles with its scalar-flux
+ * part, as for DSA.
  */
 class MomentMultigrid
 {

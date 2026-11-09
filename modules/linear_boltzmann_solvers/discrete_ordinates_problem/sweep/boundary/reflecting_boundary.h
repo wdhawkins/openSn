@@ -177,6 +177,8 @@ protected:
     std::vector<std::uint64_t> map_dirnum;
     /// Map from angle direction number in a quadrature to reflected angle index.
     std::vector<std::uint32_t> reflected_anglenum;
+    /// Map from internal angle index to the outgoing direction number that writes it.
+    std::vector<std::uint32_t> internal_anglenum;
     /**
      * Number of angles recorded in the boundary, which is also the stride of the face node.
      * If the boundary is opposing reflected, all angles are recorded. Otherwise, only outgoing ones

@@ -138,11 +138,14 @@ PackGroupsetXS(const DiscreteOrdinatesProblem& do_problem,
                double time_absorption_scale = 0.0);
 
 /**
- * Applies a diffusion-synthetic scalar-flux correction to the lagged (delayed) incoming angular
- * fluxes of a groupset, as the isotropic angular correction delta psi = delta phi (quadrature
- * weights sum to one). Lagged fluxes are those of opposing reflecting boundaries and those where
+ * Applies an acceleration correction of the flux moments to the lagged (delayed) incoming angular
+ * fluxes of a groupset. Lagged fluxes are those of opposing reflecting boundaries and those where
  * the sweep broke a cyclic dependency, within a location or between locations. Each is corrected
- * with delta phi at the face node of the downwind cell that reads it.
+ * with delta phi at the face node of the cell that reads it. A reflecting-boundary flux, which
+ * the reading cell also wrote, receives the angular correction delta psi_n = sum_m M2D(n, m)
+ * delta phi_m of the outgoing direction n that wrote it. A cycle flux, which the upwind cell
+ * wrote, receives the isotropic correction delta psi = delta phi_0 (quadrature weights sum to
+ * one). For a scalar-flux (DSA) correction the two agree.
  *
  * The iteration carries the lagged angular fluxes as unknowns alongside phi. An acceleration
  * update that corrects phi but not these fluxes leaves their error to re-enter on the next sweep,
@@ -150,9 +153,9 @@ PackGroupsetXS(const DiscreteOrdinatesProblem& do_problem,
  *
  * `delta_phi_local` is the groupset's block of a flux-moment vector.
  */
-void ApplyDSACorrectionToDelayedAngularFlux(DiscreteOrdinatesProblem& do_problem,
-                                            const LBSGroupset& groupset,
-                                            std::span<const double> delta_phi_local);
+void ApplyCorrectionToDelayedAngularFlux(DiscreteOrdinatesProblem& do_problem,
+                                         const LBSGroupset& groupset,
+                                         std::span<const double> delta_phi_local);
 
 /**
  * Returns D / (1 + 3 D tau), the diffusion coefficient with time absorption tau added to

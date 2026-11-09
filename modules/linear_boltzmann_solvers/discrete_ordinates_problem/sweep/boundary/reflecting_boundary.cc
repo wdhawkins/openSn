@@ -257,6 +257,7 @@ ReflectingBoundary::InitializeAngleDependent(const std::vector<LBSGroupset>& gro
     map_dirnum.reserve(num_angles);
     map_dirnum.resize(num_angles, std::numeric_limits<std::uint64_t>::max());
 
+    extra_data.internal_anglenum.clear();
     std::uint64_t internal_angle_idx = 0;
     for (const auto& angleset : angle_agg)
     {
@@ -279,6 +280,7 @@ ReflectingBoundary::InitializeAngleDependent(const std::vector<LBSGroupset>& gro
       {
         map_dirnum[angle] = internal_angle_idx;
         map_dirnum[reflected_anglenum[angle]] = internal_angle_idx;
+        extra_data.internal_anglenum.push_back(angle);
         ++internal_angle_idx;
       }
     }
@@ -574,13 +576,12 @@ ReflectingBoundary::AddToNewDelayedValues(int groupset_id,
     const auto cell_local_id = static_cast<std::uint32_t>(face_node.GetCellIndex());
     const auto face = face_node.GetFaceIndex();
     const auto fnode = face_node.GetFaceNodeIndex();
-    for (unsigned int g = 0; g < groupset_size; ++g)
+    for (std::uint64_t a = 0; a < node_stride; ++a)
     {
-      const double delta = correction(cell_local_id, face, fnode, g);
-      if (delta == 0.0)
-        continue;
-      for (std::uint64_t a = 0; a < node_stride; ++a)
-        flux[(facenode_idx * node_stride + a) * groupset_size + g] += delta;
+      const auto direction = extra_data.internal_anglenum[a];
+      for (unsigned int g = 0; g < groupset_size; ++g)
+        flux[(facenode_idx * node_stride + a) * groupset_size + g] +=
+          correction(cell_local_id, face, fnode, direction, g);
     }
   }
 }

@@ -129,17 +129,18 @@ public:
 
   /**
    * Nodal correction for a lagged boundary angular flux, indexed by (cell local id, face,
-   * face node, group index within the groupset).
+   * face node, quadrature direction, group index within the groupset).
    */
   using DelayedFluxCorrection =
-    std::function<double(std::uint32_t, unsigned int, unsigned int, unsigned int)>;
+    std::function<double(std::uint32_t, unsigned int, unsigned int, unsigned int, unsigned int)>;
 
   /**
-   * Adds an isotropic nodal correction to every new (latest-iterate) delayed angular flux of this
-   * boundary. Used by diffusion synthetic acceleration to correct the lagged incoming angular flux
-   * consistently with the scalar-flux correction. Every boundary type implements it, as a no-op if
-   * it has no delayed angular flux, so that a new boundary type with lagged fluxes cannot leave
-   * them uncorrected by omission.
+   * Adds a nodal correction to every new (latest-iterate) delayed angular flux of this boundary.
+   * Used by acceleration methods to correct the lagged incoming angular flux consistently with the
+   * flux-moment correction. The correction of a stored value is evaluated in the outgoing
+   * direction that wrote it. Every boundary type implements it, as a no-op if it has no delayed
+   * angular flux, so that a new boundary type with lagged fluxes cannot leave them uncorrected by
+   * omission.
    */
   virtual void CorrectNewDelayedAngularFlux(int groupset_id,
                                             const DelayedFluxCorrection& correction) = 0;

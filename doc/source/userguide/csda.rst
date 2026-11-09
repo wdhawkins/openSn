@@ -422,8 +422,9 @@ multigrid with WGDSA reduces the spectral radius of a CEPXS-BFP aluminum
 library from 0.99 (source iteration) and 0.96 (WGDSA) to 0.57, and from P7 to
 0.82. From P5 and P3 the multigrid reduces it to 0.88 and 0.92, and WGDSA does
 not reduce it further. Problems dominated by lagged angular fluxes, such as
-an optically thin slab between reflecting boundaries, gain less, since the
-lagged fluxes receive only the scalar part of the correction.
+an optically thin slab between reflecting boundaries, gain less: each level is
+a single sweep, which reaches across such a slab only through the lagged
+fluxes.
 
 Convergence and Verification
 ============================

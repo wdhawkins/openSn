@@ -161,11 +161,13 @@ public:
   void SetDelayedPsiNew2Old();
 
   /**
-   * Adds an isotropic nodal correction to every new delayed angular flux of this groupset: the
-   * lagged incoming fluxes of opposing reflecting boundaries and of broken cyclic dependencies
-   * within and between locations.
+   * Adds nodal corrections to every new delayed angular flux of this groupset: the lagged
+   * incoming fluxes of opposing reflecting boundaries receive `boundary_correction`, indexed by
+   * quadrature direction, and those of broken cyclic dependencies within and between locations
+   * receive the isotropic `cycle_correction`.
    */
-  void CorrectNewDelayedAngularFlux(const FLUDS::DelayedFluxCorrection& correction);
+  void CorrectNewDelayedAngularFlux(const SweepBoundary::DelayedFluxCorrection& boundary_correction,
+                                    const FLUDS::DelayedFluxCorrection& cycle_correction);
 
   /// True when this location holds delayed angular fluxes of this groupset. Not collective.
   bool HasLocalDelayedAngularFlux() const;

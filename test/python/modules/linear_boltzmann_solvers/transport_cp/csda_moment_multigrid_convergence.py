@@ -22,6 +22,15 @@ l_abs_tol = 1e-10.
 The test prints the iteration counts, recovered from the sweep count (one fine sweep and one sweep
 per coarse level per iteration, plus the final sweep). Without the delta correction neither case
 converges within the 400-iteration limit, and source iteration needs thousands of iterations.
+
+A third case solves a 0.001 cm slab of 4 cells between reflecting boundaries from P15 with moment
+multigrid and WGDSA. Its transport goes through the lagged reflected angular fluxes, which the
+acceleration corrects with the angular expansion of its moment correction; it converges in 79
+iterations, where correcting the lagged fluxes with the scalar correction alone needs 92. The slab
+is an infinite medium, so its scalar flux must equal the infinite-medium solution of the same
+discrete energy and angle equations, from the Fourier analysis's spatially flat operator:
+4.3080309701452e-03, 1.1904427508803e-01, and 4.0907540340382e-02 in groups 0, 20, and 39. The test
+prints the largest relative difference from these.
 """
 
 import os
@@ -29,6 +38,8 @@ import os
 from mpi4py import MPI
 
 from pyopensn.aquad import GLProductQuadrature1DSlab
+from pyopensn.fieldfunc import FieldFunctionInterpolationVolume
+from pyopensn.logvol import RPPLogicalVolume
 from pyopensn.mesh import OrthogonalMeshGenerator
 from pyopensn.solver import DiscreteOrdinatesProblem, SteadyStateSourceSolver
 from pyopensn.source import VolumetricSource
@@ -36,8 +47,10 @@ from pyopensn.xs import MultiGroupXS
 
 rank = MPI.COMM_WORLD.rank
 
+INFINITE_MEDIUM_PHI = {0: 4.3080309701452e-03, 20: 1.1904427508803e-01, 39: 4.0907540340382e-02}
 
-def num_iterations(scattering_order):
+
+def solve(scattering_order, num_cells=200, width=0.2, boundary="vacuum", apply_wgdsa=False):
     xs = MultiGroupXS()
     xs.LoadFromCEPXS(
         os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -46,8 +59,6 @@ def num_iterations(scattering_order):
         csda_format=True)
     num_groups = xs.num_groups
 
-    num_cells = 200
-    width = 0.2
     grid = OrthogonalMeshGenerator(
         node_sets=[[i * width / num_cells for i in range(num_cells + 1)]]).Execute()
     grid.SetUniformBlockID(0)
@@ -64,13 +75,16 @@ def num_iterations(scattering_order):
                 "l_abs_tol": 1.0e-10,
                 "l_max_its": 400,
                 "apply_moment_multigrid": True,
+                "apply_wgdsa": apply_wgdsa,
+                "wgdsa_l_abs_tol": 1.0e-12,
+                "wgdsa_solver_policy": "direct",
             }
         ],
         xs_map=[{"block_ids": [0], "xs": xs}],
         volumetric_sources=[VolumetricSource(block_ids=[0], group_strength=[1.0] * num_groups)],
         boundary_conditions=[
-            {"name": "zmin", "type": "vacuum"},
-            {"name": "zmax", "type": "vacuum"},
+            {"name": "zmin", "type": boundary},
+            {"name": "zmax", "type": boundary},
         ],
         options={"csda_enabled": True, "verbose_inner_iterations": False},
     )
@@ -83,12 +97,30 @@ def num_iterations(scattering_order):
     while level >= 1:
         num_levels += 1
         level //= 2
-    return (solver.GetNumSweeps() - 1) // (1 + num_levels)
+    return (solver.GetNumSweeps() - 1) // (1 + num_levels), problem
+
+
+def max_relative_error_to_infinite_medium(problem):
+    phi = problem.GetScalarFluxFieldFunction()
+    max_err = 0.0
+    for g, reference in INFINITE_MEDIUM_PHI.items():
+        ffi = FieldFunctionInterpolationVolume()
+        ffi.SetOperationType("avg")
+        ffi.SetLogicalVolume(RPPLogicalVolume(infx=True, infy=True, infz=True))
+        ffi.AddFieldFunction(phi[g])
+        ffi.Execute()
+        max_err = max(max_err, abs(ffi.GetValue() - reference) / reference)
+    return max_err
 
 
 if __name__ == "__main__":
-    p15 = num_iterations(15)
-    p7 = num_iterations(7)
+    p15, _ = solve(15)
+    p7, _ = solve(7)
+    reflecting, reflecting_problem = solve(
+        15, num_cells=4, width=1.0e-3, boundary="reflecting", apply_wgdsa=True)
+    reflecting_err = max_relative_error_to_infinite_medium(reflecting_problem)
     if rank == 0:
         print(f"MMG_P15_ITERATIONS={p15}")
         print(f"MMG_P7_ITERATIONS={p7}")
+        print(f"MMG_WGDSA_REFLECTING_ITERATIONS={reflecting}")
+        print(f"MMG_WGDSA_REFLECTING_MAX_REL_ERR={reflecting_err:.6e}")

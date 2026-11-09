@@ -103,7 +103,7 @@ ClassicRichardson::Solve()
       gs_context_ptr->ApplyInverseTransportOperator(scope);
     }
 
-    // Scalar flux before acceleration, to form the DSA correction applied to the lagged angular
+    // Flux moments before acceleration, to form the correction applied to the lagged angular
     // fluxes.
     const bool correct_delayed_psi =
       (groupset.apply_wgdsa or groupset.apply_tgdsa or groupset.apply_moment_multigrid) and
@@ -149,7 +149,7 @@ ClassicRichardson::Solve()
       const auto phi_new = std::as_const(do_problem.GetPhiNewLocal()).Block(block);
       for (size_t i = 0; i < phi_new.size(); ++i)
         phi_unaccelerated_[i] = phi_new[i] - phi_unaccelerated_[i];
-      ApplyDSACorrectionToDelayedAngularFlux(do_problem, groupset, phi_unaccelerated_);
+      ApplyCorrectionToDelayedAngularFlux(do_problem, groupset, phi_unaccelerated_);
     }
 
     double pw_phi_change = ComputePointwisePhiChange(do_problem, groupset.id);

@@ -347,12 +347,26 @@ The lagged angular fluxes of opposing reflecting boundaries and broken cycles
 are unknowns of the iteration as well. Each coarse sweep reads, as its lagged
 incoming flux, the change of the lagged fluxes over the fine sweep (first
 level) or the lagged fluxes written by the previous coarse sweep, which is the
-lagged part of the same error equation. Afterwards, the lagged fluxes receive
-the scalar-flux part of the total correction as an isotropic correction, as for
-DSA; their anisotropic error is not corrected. Problems whose transport is
-dominated by lagged fluxes, such as an optically thin slab between reflecting
-boundaries, therefore gain less from the multigrid levels than optically thick
-ones.
+lagged part of the same error equation. Afterwards, each lagged flux of a
+reflecting boundary receives the angular expansion of the total correction
+:math:`\delta\phi` (all levels and the WGDSA correction),
+
+.. math::
+
+   \delta\psi_n = \sum_{m} M_{nm}\, \delta\phi_m,
+
+evaluated at the face node of the cell that reads it, where :math:`M` is the
+moment-to-discrete operator of the sweep and :math:`n` is the outgoing
+direction that wrote the flux. The cell that reads a reflecting-boundary flux
+also wrote it. A lagged flux of a broken cycle was written by the upwind cell
+but is corrected at the face node of the downwind cell, and it receives only
+the isotropic correction :math:`\delta\psi_n = \delta\phi_0`; the anisotropic
+correction slows convergence there. A DSA correction, which has only a scalar
+moment, gives the isotropic correction in both cases. Each level is a single sweep, so in a
+problem whose transport is dominated by lagged fluxes, such as an optically thin
+slab between reflecting boundaries, a coarse sweep reaches the far side only
+through its lagged incoming flux, and the levels gain less than in an optically
+thick problem.
 
 The coarse sweeps leave the iterate's angular flux, energy slopes, and outflow
 tallies to be rebuilt by the final sweep of the solve. One iteration costs

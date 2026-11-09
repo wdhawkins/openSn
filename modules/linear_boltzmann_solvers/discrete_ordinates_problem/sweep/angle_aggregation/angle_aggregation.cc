@@ -606,14 +606,16 @@ AngleAggregation::SetDelayedPsiNew2Old()
 }
 
 void
-AngleAggregation::CorrectNewDelayedAngularFlux(const FLUDS::DelayedFluxCorrection& correction)
+AngleAggregation::CorrectNewDelayedAngularFlux(
+  const SweepBoundary::DelayedFluxCorrection& boundary_correction,
+  const FLUDS::DelayedFluxCorrection& cycle_correction)
 {
   for (const auto& [bid, bndry] : boundaries_)
-    bndry->CorrectNewDelayedAngularFlux(groupset_id_, correction);
+    bndry->CorrectNewDelayedAngularFlux(groupset_id_, boundary_correction);
 
   // Intra-location and inter-location cycles
   for (auto& angle_set : angle_set_groups_)
-    angle_set->GetFLUDS().CorrectNewDelayedAngularFlux(correction);
+    angle_set->GetFLUDS().CorrectNewDelayedAngularFlux(cycle_correction);
 }
 
 bool
@@ -649,10 +651,16 @@ AngleAggregation::MapNodalValuesToDelayedAngularDOFs(
   // then restore the delayed angular fluxes.
   const auto saved = GetNewDelayedAngularDOFsAsSTLVector();
   SetNewDelayedAngularDOFsFromSTLVector(std::vector<double>(saved.size(), 0.0));
+  const SweepBoundary::DelayedFluxCorrection boundary_value = [&](std::uint32_t cell_local_id,
+                                                                  unsigned int face,
+                                                                  unsigned int face_node,
+                                                                  unsigned int /*direction*/,
+                                                                  unsigned int group_idx)
+  { return nodal_value(cell_local_id, face, face_node, group_idx); };
   for (const auto& [bid, bndry] : boundaries_)
   {
-    bndry->CorrectNewDelayedAngularFlux(groupset_id_, nodal_value);
-    bndry->AddToNewDelayedAngularSlope(groupset_id_, nodal_value);
+    bndry->CorrectNewDelayedAngularFlux(groupset_id_, boundary_value);
+    bndry->AddToNewDelayedAngularSlope(groupset_id_, boundary_value);
   }
   for (auto& angle_set : angle_set_groups_)
   {

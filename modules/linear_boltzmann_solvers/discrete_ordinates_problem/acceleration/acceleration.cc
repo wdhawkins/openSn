@@ -95,19 +95,37 @@ AddTimeAbsorptionToDiffusionCoefficient(const double D, const double tau)
 }
 
 void
-ApplyDSACorrectionToDelayedAngularFlux(DiscreteOrdinatesProblem& do_problem,
-                                       const LBSGroupset& groupset,
-                                       std::span<const double> delta_phi_local)
+ApplyCorrectionToDelayedAngularFlux(DiscreteOrdinatesProblem& do_problem,
+                                    const LBSGroupset& groupset,
+                                    std::span<const double> delta_phi_local)
 {
   const auto& grid = *do_problem.GetGrid();
   const auto& sdm = do_problem.GetSpatialDiscretization();
   const auto& transport_views = do_problem.GetCellTransportViews();
+  const auto& m2d = groupset.quadrature->GetMomentToDiscreteOperator();
+  const auto num_moments = do_problem.GetNumMoments();
   const auto first_group = groupset.first_group;
 
-  const auto correction = [&](std::uint32_t cell_local_id,
-                              unsigned int face,
-                              unsigned int face_node,
-                              unsigned int group_idx)
+  const auto boundary_correction = [&](std::uint32_t cell_local_id,
+                                       unsigned int face,
+                                       unsigned int face_node,
+                                       unsigned int direction,
+                                       unsigned int group_idx)
+  {
+    const auto& cell = *grid.GetLocalCells()[cell_local_id];
+    const auto node = sdm.GetCellMapping(cell).MapFaceNode(face, face_node);
+    const auto& transport_view = transport_views[cell_local_id];
+    double delta = 0.0;
+    for (unsigned int m = 0; m < num_moments; ++m)
+      delta += m2d(direction, m) *
+               delta_phi_local[transport_view.MapBlockDOF(node, m, first_group + group_idx)];
+    return delta;
+  };
+
+  const auto cycle_correction = [&](std::uint32_t cell_local_id,
+                                    unsigned int face,
+                                    unsigned int face_node,
+                                    unsigned int group_idx)
   {
     const auto& cell = *grid.GetLocalCells()[cell_local_id];
     const auto node = sdm.GetCellMapping(cell).MapFaceNode(face, face_node);
@@ -117,8 +135,8 @@ ApplyDSACorrectionToDelayedAngularFlux(DiscreteOrdinatesProblem& do_problem,
 
   OpenSnLogicalErrorIf(
     not groupset.angle_agg,
-    "DSA correction of delayed angular fluxes: the groupset has no angle aggregation.");
-  groupset.angle_agg->CorrectNewDelayedAngularFlux(correction);
+    "Correction of delayed angular fluxes: the groupset has no angle aggregation.");
+  groupset.angle_agg->CorrectNewDelayedAngularFlux(boundary_correction, cycle_correction);
 }
 
 } // namespace opensn

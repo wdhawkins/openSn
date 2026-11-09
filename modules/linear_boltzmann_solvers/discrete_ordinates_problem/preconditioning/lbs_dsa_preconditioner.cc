@@ -109,7 +109,7 @@ ApplyDSAPreconditioner(WGSContext& gs_context, Vec phi_input, Vec pc_output)
       for (size_t i = 0; i < block_size; ++i)
         delta_phi[i] = phi[i] - input[i];
     }
-    ApplyDSACorrectionToDelayedAngularFlux(do_problem, groupset, delta_phi);
+    ApplyCorrectionToDelayedAngularFlux(do_problem, groupset, delta_phi);
   }
 
   if (groupset.angle_agg)
