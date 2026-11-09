@@ -2567,7 +2567,8 @@ WrapSteadyState(py::module& slv)
         If true, print the balance table after :meth:`Execute` completes.
     max_ags_iterations : int, optional, default=100
         Maximum number of across-groupset (AGS) iterations per transport solve. Used only when the
-        problem has more than one groupset. Must be at least 1.
+        problem has more than one groupset or CSDA positron annihilation photons. Must be at
+        least 1.
     ags_tolerance : float, optional, default=1.0e-6
         AGS convergence tolerance. It bounds the relative change with the ``'pointwise'``
         check and the change in the units of the flux with the ``'l2'`` check. Must be at

@@ -14,13 +14,16 @@
 namespace opensn
 {
 
+class DiscreteOrdinatesProblem;
+
 /**Solver for Across-Groupset (AGS) solves.*/
 class AGSLinearSolver : public LinearSystemSolver
 {
 public:
-  AGSLinearSolver(LBSProblem& lbs_problem, std::vector<std::shared_ptr<LinearSolver>> wgs_solvers)
+  AGSLinearSolver(DiscreteOrdinatesProblem& do_problem,
+                  std::vector<std::shared_ptr<LinearSolver>> wgs_solvers)
     : LinearSystemSolver(IterativeMethod::CLASSIC_RICHARDSON, nullptr),
-      lbs_problem_(lbs_problem),
+      do_problem_(do_problem),
       wgs_solvers_(std::move(wgs_solvers)),
       max_iterations_(100),
       tolerance_(1.0e-6),
@@ -64,7 +67,7 @@ public:
   const IterationSummary& GetLastSolveSummary() const { return last_solve_; }
 
 private:
-  LBSProblem& lbs_problem_; // NOLINT(clang-diagnostic-unused-private-field)
+  DiscreteOrdinatesProblem& do_problem_; // NOLINT(clang-diagnostic-unused-private-field)
   std::vector<std::shared_ptr<LinearSolver>> wgs_solvers_;
   unsigned int max_iterations_;
   double tolerance_;

@@ -837,6 +837,11 @@ void
 DiscreteOrdinatesProblem::InitializeSourceFunction()
 {
   using namespace std::placeholders;
+  csda_annihilations_ = options_.csda_enabled
+                          ? FindCSDAAnnihilations(GetBlockID2XSMap(), num_groups_)
+                          : std::vector<CSDAAnnihilation>{};
+  csda_annihilation_source_.assign(csda_annihilations_.size(),
+                                   std::vector<double>(discretization_->GetNumLocalNodes(), 0.0));
   if (IsTimeDependent())
   {
     auto src_function = std::make_shared<TransientSourceFunction>(*this);
@@ -848,6 +853,35 @@ DiscreteOrdinatesProblem::InitializeSourceFunction()
     auto src_function = std::make_shared<SourceFunction>(*this);
     SetActiveSetSourceFunction(
       std::bind(&SourceFunction::operator(), src_function, _1, _2, _3, _4)); // NOLINT
+  }
+}
+
+void
+DiscreteOrdinatesProblem::UpdateCSDAAnnihilationSource(const LBSGroupset& groupset)
+{
+  for (size_t a = 0; a < csda_annihilations_.size(); ++a)
+  {
+    const auto& [g_pos, g_photon, width] = csda_annihilations_[a];
+    if (g_pos < groupset.first_group or g_pos > groupset.last_group)
+      continue;
+
+    auto& source = csda_annihilation_source_[a];
+    const auto phi = std::as_const(phi_new_local_).Block(GetFluxBlock(groupset));
+    for (const auto& cell : grid_->GetLocalCells())
+    {
+      const auto& transport_view = cell_transport_views_[cell->local_id];
+      const auto& stopping_power = block_id_to_xs_map_.at(cell->block_id)->GetStoppingPower();
+      const double S = stopping_power.empty() ? 0.0 : stopping_power[g_pos];
+      const double phi_e = phi_e_new_local_[cell->local_id * num_groups_ + g_pos];
+      for (int i = 0; i < transport_view.GetNumNodes(); ++i)
+      {
+        // Positrons leaving the last group through the cutoff, two photons each.
+        const auto node = discretization_->MapDOFLocal(*cell, i);
+        source[node] = S > MultiGroupXS::STOPPING_POWER_TOLERANCE
+                         ? 2.0 * S * (phi[transport_view.MapBlockDOF(i, 0, g_pos)] / width - phi_e)
+                         : 0.0;
+      }
+    }
   }
 }
 

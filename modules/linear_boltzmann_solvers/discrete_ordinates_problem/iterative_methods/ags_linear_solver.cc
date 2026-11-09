@@ -4,6 +4,7 @@
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/iterative_methods/ags_linear_solver.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/iterative_methods/convergence.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/iterative_methods/sweep_wgs_context.h"
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/discrete_ordinates_problem.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/iterative_methods/iteration_logging.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/lbs_problem.h"
 #include "framework/mesh/mesh/mesh.h"
@@ -191,32 +192,34 @@ AGSLinearSolver::Solve()
   CaliperPhaseScope cali_solve_phase("Solve", CaliperSolvePhaseDepth());
   CaliperRegionScope cali_ags("AGS", CaliperAGSScopeDepth());
   const bool is_multi_groupset = wgs_solvers_.size() > 1;
-  const auto& options = lbs_problem_.GetOptions();
+  // A CSDA positron annihilation source is lagged by one pass, so it iterates even in one groupset.
+  const bool iterates = do_problem_.IteratesAcrossGroupsets();
+  const auto& options = do_problem_.GetOptions();
   const bool descending = groupset_order_ == AGSGroupsetOrder::DESCENDING or
                           (groupset_order_ == AGSGroupsetOrder::AUTO and options.adjoint);
   // The groupset solvers in the order of solution.
   auto ordered_solvers = wgs_solvers_;
   if (descending)
     std::reverse(ordered_solvers.begin(), ordered_solvers.end());
-  const bool print_ags_stats = verbose_ and is_multi_groupset;
+  const bool print_ags_stats = verbose_ and iterates;
   last_solve_ = {};
 
   // The change between passes needs the scalar flux of the previous pass. It is kept only when it
-  // is reported: with several groupsets, or when more than one pass is allowed. The source moments
-  // need no copy, because each groupset solve leaves them as it found them.
-  const bool measures_change = is_multi_groupset or max_iterations_ > 1;
+  // is reported: when the problem iterates across groupsets, or when more than one pass is allowed.
+  // The source moments need no copy, because each groupset solve leaves them as it found them.
+  const bool measures_change = iterates or max_iterations_ > 1;
   std::vector<double> phi_old;
   if (measures_change)
   {
-    const auto phi = std::as_const(lbs_problem_).GetPhiOldLocal().Data();
+    const auto phi = std::as_const(do_problem_).GetPhiOldLocal().Data();
     phi_old.assign(phi.begin(), phi.end());
   }
 
   // Without coupling to earlier groupsets, a second pass would only continue the groupset solves
   // that already converged, so the iteration stops after the first pass in which they all do.
   const auto inexact_reason =
-    is_multi_groupset ? CheckAGSIterates(lbs_problem_, ordered_solvers) : std::nullopt;
-  const bool one_pass_exact = is_multi_groupset and not inexact_reason;
+    iterates ? CheckAGSIterates(do_problem_, ordered_solvers) : std::nullopt;
+  const bool one_pass_exact = iterates and not inexact_reason;
   // A power iteration or time step solves many times with the same reason, so it is logged when
   // it changes. Only a logged reason is remembered, so a later verbose solve still reports a
   // reason that a quiet solve found.
@@ -233,7 +236,7 @@ AGSLinearSolver::Solve()
   bool converged = false;
   bool failed = false;
   unsigned int num_iterations = 0;
-  const bool reports_as_iteration = is_multi_groupset;
+  const bool reports_as_iteration = iterates;
   CALI_CXX_MARK_LOOP_BEGIN(ags_iteration, "AGSIteration");
   for (unsigned int iter = 0; iter < max_iterations_; ++iter)
   {
@@ -250,7 +253,7 @@ AGSLinearSolver::Solve()
       // groupset keeps its storage, since no other groupset needs the memory.
       if (is_multi_groupset)
         solver->ReleaseWorkspace();
-      ValidateFiniteScalarFlux(lbs_problem_, solver);
+      ValidateFiniteScalarFlux(do_problem_, solver);
     }
 
     std::vector<IterationSummary> wgs_summaries;
@@ -268,7 +271,7 @@ AGSLinearSolver::Solve()
 
     if (measures_change and pointwise_convergence_)
     {
-      double pw_change = ComputePointwisePhiChange(lbs_problem_, phi_old);
+      double pw_change = ComputePointwisePhiChange(do_problem_, phi_old);
       last_error = pw_change;
       const double rho = rate_estimator.Update(pw_change);
 
@@ -280,7 +283,7 @@ AGSLinearSolver::Solve()
     }
     else if (measures_change)
     {
-      double norm = ComputeL2PhiChange(lbs_problem_, phi_old);
+      double norm = ComputeL2PhiChange(do_problem_, phi_old);
       last_error = norm;
       const double rho = rate_estimator.Update(norm);
 
@@ -290,7 +293,7 @@ AGSLinearSolver::Solve()
       // The L2 change is absolute, so its round-off level scales with the flux norm.
       const double roundoff_change =
         ConvergenceRateEstimator::kRoundoffRelativeChange *
-        ComputeGlobalL2Norm(std::as_const(lbs_problem_).GetPhiNewLocal().Data());
+        ComputeGlobalL2Norm(std::as_const(do_problem_).GetPhiNewLocal().Data());
       if (rate_estimator.Converged(tolerance_, roundoff_change))
         converged = true;
     }
@@ -318,7 +321,7 @@ AGSLinearSolver::Solve()
       break;
     else if (measures_change)
     {
-      const auto phi_new = std::as_const(lbs_problem_).GetPhiNewLocal().Data();
+      const auto phi_new = std::as_const(do_problem_).GetPhiNewLocal().Data();
       phi_old.assign(phi_new.begin(), phi_new.end());
     }
   }
@@ -349,7 +352,7 @@ AGSLinearSolver::Solve()
     const auto& groupset = sweep_context->groupset;
     const size_t num_angles = groupset.quadrature->GetNumAngles();
     const size_t num_unknowns =
-      lbs_problem_.GetGlobalNodeCount() * num_angles * groupset.GetNumGroups();
+      do_problem_.GetGlobalNodeCount() * num_angles * groupset.GetNumGroups();
     const auto num_delayed_psi_info = groupset.angle_agg->GetNumDelayedAngularDOFs();
     const size_t num_delayed_unknowns = num_delayed_psi_info.second;
     const double delayed_unknown_percent =

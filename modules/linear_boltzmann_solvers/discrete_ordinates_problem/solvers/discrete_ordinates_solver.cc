@@ -77,7 +77,7 @@ DiscreteOrdinatesSolver::ApplyAGSSettings() const
   const double tolerance = ags_solver->GetTolerance();
   const bool pointwise = ags_solver->IsPointwiseConvergence();
   const AGSGroupsetOrder order = ags_solver->GetGroupsetOrder();
-  if (do_problem_->GetNumGroupsets() > 1)
+  if (do_problem_->IteratesAcrossGroupsets())
     ags_solver->SetMaxIterations(max_ags_iterations_);
   ags_solver->SetTolerance(ags_tolerance_);
   ags_solver->SetPointwiseConvergence(ags_pointwise_convergence_);
@@ -172,7 +172,7 @@ DiscreteOrdinatesSolver::CheckTransportSolveConverged(const std::string& what) c
 {
   IterationSummary summary;
   std::string label;
-  if (do_problem_->GetNumGroupsets() > 1)
+  if (do_problem_->IteratesAcrossGroupsets())
   {
     auto ags_solver = do_problem_->GetAGSSolver();
     OpenSnLogicalErrorIf(not ags_solver, GetName() + ": AGS solver not available.");

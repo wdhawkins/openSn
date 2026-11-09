@@ -470,6 +470,32 @@ The ``csda_charge_deposition`` field adds this term to the imported CEPXS
 ``charge_deposition`` response. Multiplication by the elementary charge
 converts the signed particle-rate convention to electric-charge deposition.
 
+Positron annihilation
+---------------------
+
+A positron that slows down through the cutoff annihilates at rest into two
+0.511 MeV photons. A standard CEPXS library includes these photons in the
+transfer from the last positron group. A CSDA (``MONTE-CARLO``) library moves
+that group's cutoff loss into its stopping power and so has no annihilation
+photons for it. OpenSn adds them. For a positron block :math:`b` and the photon
+group :math:`g_a` that contains 0.511 MeV, the isotropic source
+
+.. math::
+
+   q_{0,i,g_a} \mathrel{+}= 2\,J^E_{i,g_e(b)}
+
+is applied at each node. The term is omitted when the problem has no photon
+group containing 0.511 MeV.
+
+The slowing-down density depends on the energy slope :math:`\varphi^E`, which
+only the sweep produces and the Krylov vector does not carry. OpenSn therefore
+evaluates the source at the end of each solve of the positron groupset, from that
+solve's final sweep, and applies it with the across-groupset sources. The
+source is lagged by one across-groupset iteration and fixed during each
+groupset solve, so the across-groupset iteration also runs for a problem with
+one groupset. Photons at 0.511 MeV cannot produce pairs, so the coupling is
+one-way and the iteration converges in a few passes.
+
 Particle balance
 ----------------
 
@@ -481,6 +507,10 @@ particle-deposition rate is
 .. math::
 
    D_N=\sum_i V_i\sum_b J^E_{i,g_e(b)}.
+
+The volumetric source :math:`Q_N` includes the annihilation photons, two for
+each positron that :math:`D_N` counts, and the energy source includes them at
+the midpoint energy of group :math:`g_a`.
 
 OpenSn reports the signed relative particle residual
 
