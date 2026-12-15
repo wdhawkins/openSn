@@ -35,6 +35,8 @@ BENCHMARK = {
     "w_50ge_30gp_50gpos.inp": ("W_50ge_30gp_50gpos_p15_CEPXS_standard.bxslib",
                                "W_50ge_30gp_50gpos_p15_CEPXS_CSDA.bxslib"),
 }
+# CSDA library name: (deck file, Legendre order) of benchmark libraries at a lower order
+BENCHMARK_ORDERS = {"Al_40ge_p7_CEPXS_CSDA.bxslib": ("al_40ge.inp", 7)}
 # deck file: CSDA library name pattern for the study, {L} = Legendre order
 MMG = {
     "al_40ge.inp": "Al_40ge_p{L}_CEPXS_CSDA.bxslib",
@@ -105,6 +107,8 @@ def main():
             jobs.append((std, deck))
             if csda:
                 jobs.append((csda, csda_deck(deck)))
+        for name, (deck_name, order) in BENCHMARK_ORDERS.items():
+            jobs.append((name, csda_deck(with_order(read_deck(deck_name), order))))
     else:
         for deck_name, pattern in MMG.items():
             deck = read_deck(deck_name)
