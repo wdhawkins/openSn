@@ -232,6 +232,15 @@ public:
    */
   void UpdateCSDAAnnihilationSource(const LBSGroupset& groupset);
 
+  /**
+   * Within-group delta correction of the sweeps of `groupset` at the problem's scattering order
+   * (groupset option moment_multigrid_fine_delta), by block id and groupset group, or null when
+   * the groupset has none. The sweeps subtract it from the total cross section of the
+   * group-average equation, and the groupset's within-group scattering source subtracts it from
+   * every within-group scattering moment. Rebuilt with the runtime objects.
+   */
+  const SweepChunk::TotalXSShift* GetMomentMultigridFineDelta(const LBSGroupset& groupset) const;
+
   bool SaveAngularFluxEnabled() const { return options_.save_angular_flux; }
 
   size_t GetMaxLevelSize() const;
@@ -569,6 +578,14 @@ protected:
   std::vector<double> phi_e_new_local_;
   std::vector<CSDAAnnihilation> csda_annihilations_;
   std::vector<std::vector<double>> csda_annihilation_source_;
+  /// Fine-sweep delta correction of each groupset (empty map when the groupset has none).
+  std::vector<SweepChunk::TotalXSShift> moment_multigrid_fine_delta_;
+  /**
+   * Source function of the groupset solves: the active set source function, with the fine-sweep
+   * delta correction subtracted from the within-group scattering of the groupsets that apply it.
+   * The WGS contexts hold a reference to it.
+   */
+  SetSourceFunction wgs_source_function_;
   std::optional<SweepChunkMode> sweep_chunk_mode_;
   std::string uncollided_flux_file_;
   /// Cross sections the uncollided flux was computed with.

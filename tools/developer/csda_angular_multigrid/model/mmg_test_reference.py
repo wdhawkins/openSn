@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Reference values for csda_moment_multigrid_convergence.py from the slab Fourier model alone.
 
-For a CSDA library (P15) prints, for moment multigrid without DSA from P15 and P7:
+For the CSDA libraries of orders 15 and 7 prints, for moment multigrid without DSA (and, at
+order 15, also with the fine-sweep delta correction of moment_multigrid_fine_delta):
   - the spectral radius (max over lambda and groups, as in the test docstring) and that of SI;
   - the Richardson iteration count to l_abs_tol, obtained by iterating the lambda = 0
     infinite-medium error operator from a zero initial guess with OpenSn's stopping test
@@ -9,7 +10,11 @@ For a CSDA library (P15) prints, for moment multigrid without DSA from P15 and P
     ConvergenceRateEstimator of iterative_methods/convergence.cc);
 and the infinite-medium scalar flux in groups 0, 20, 39 (unit isotropic source in every group).
 
-Usage: mmg_test_reference.py LIBRARY [--tol 1e-10]
+The lambda = 0 operator does not couple moments of different degree, and an isotropic source
+excites only the scalar moment, so the counts hold when the scalar moment converges slowest; the
+script prints the spectral radius of each moment degree to check it.
+
+Usage: mmg_test_reference.py P15_LIBRARY P7_LIBRARY [--tol 1e-10]
 """
 import argparse
 import os
@@ -63,9 +68,9 @@ def truncated(xs, L):
     return sub
 
 
-def iterations(xs, L, tol, max_its=2000):
+def iterations(xs, L, tol, max_its=2000, fine_delta=False):
     m = Model(truncated(xs, L))
-    T = m.T(0.0, levels=levels(L), N=16).real
+    T = m.T(0.0, levels=levels(L), N=16, fine_delta=fine_delta).real
     HF = m.H(0.0, m.st, 16, L, L).real
     Q = np.zeros(m.G * (L + 1))
     Q[::L + 1] = 1.0
@@ -82,6 +87,16 @@ def iterations(xs, L, tol, max_its=2000):
         if est.converged(tol):
             return k + 1
     return None
+
+
+def moment_spectral_radii(xs, L):
+    m = Model(truncated(xs, L))
+    T = m.T(0.0, levels=levels(L), N=16).real
+    out = []
+    for ell in range(L + 1):
+        idx = [g * (L + 1) + ell for g in range(m.G)]
+        out.append(rho(T[np.ix_(idx, idx)]))
+    return out
 
 
 def spectral_radius(xs, L, **kw):
@@ -107,16 +122,23 @@ def infinite_medium_phi(xs, L=15):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("library")
+    ap.add_argument("p15_library")
+    ap.add_argument("p7_library")
     ap.add_argument("--tol", type=float, default=1.0e-10)
     a = ap.parse_args()
-    xs = read_csda(a.library)
-    print(f"library {a.library}")
+    xs = read_csda(a.p15_library)
     print(f"SI spectral radius (P15): {spectral_radius(xs, 15):.4f}")
-    for L in (15, 7):
-        print(f"P{L}: levels {levels(L)}, MMG spectral radius "
-              f"{spectral_radius(xs, L, levels=levels(L)):.4f}, "
-              f"iterations to {a.tol:g}: {iterations(xs, L, a.tol)}")
+    for L, path in ((15, a.p15_library), (7, a.p7_library)):
+        lib = read_csda(path)
+        assert lib["L"] == L, f"{path} has order {lib['L']}, expected {L}"
+        print(f"P{L} {os.path.basename(path)}: levels {levels(L)}, MMG spectral radius "
+              f"{spectral_radius(lib, L, levels=levels(L)):.4f}, "
+              f"iterations to {a.tol:g}: {iterations(lib, L, a.tol)}")
+        print("  lambda = 0 spectral radius by moment degree: " + ", ".join(
+            f"{ell} {r:.3f}" for ell, r in enumerate(moment_spectral_radii(lib, L))))
+    print(f"P15 with moment_multigrid_fine_delta: MMG spectral radius "
+          f"{spectral_radius(xs, 15, levels=levels(15), fine_delta=True):.4f}, "
+          f"iterations to {a.tol:g}: {iterations(xs, 15, a.tol, fine_delta=True)}")
     phi = infinite_medium_phi(xs)
     print("infinite-medium phi: " + ", ".join(f"g{g} {phi[g]:.13e}" for g in (0, 20, 39)))
 

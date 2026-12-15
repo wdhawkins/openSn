@@ -77,6 +77,8 @@ public:
   bool apply_tgdsa;
   /// Moment-space multigrid; see MomentMultigrid.
   bool apply_moment_multigrid;
+  /// Delta correction of the fine sweep of the moment multigrid; see MomentMultigrid.
+  bool moment_multigrid_fine_delta;
   unsigned int wgdsa_max_iters;
   unsigned int tgdsa_max_iters;
   double wgdsa_tol;

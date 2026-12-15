@@ -5,6 +5,7 @@
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/wgdsa.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/discrete_ordinates_problem.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/iterative_methods/sweep_wgs_context.h"
+#include "framework/materials/multi_group_xs/multi_group_xs.h"
 #include "framework/mesh/mesh/mesh.h"
 #include "caliper/cali.h"
 #include <algorithm>
@@ -16,31 +17,19 @@ namespace opensn
 namespace
 {
 
-/// Within-group delta correction max(sigma_{ell,gg}, 0) of every block and groupset group.
-SweepChunk::TotalXSShift
-MakeDeltaCorrection(const DiscreteOrdinatesProblem& do_problem,
-                    const LBSGroupset& groupset,
-                    const unsigned int ell)
+/// Within-group scattering moment sigma_{ell,gg} of groupset group g, zero beyond the library.
+double
+WithinGroupMoment(const MultiGroupXS& xs, const unsigned int ell, const unsigned int row)
 {
-  SweepChunk::TotalXSShift delta;
-  for (const auto& [block_id, xs] : do_problem.GetBlockID2XSMap())
-  {
-    auto& delta_g = delta[block_id];
-    delta_g.assign(groupset.GetNumGroups(), 0.0);
-    const auto& transfer_matrices = xs->GetTransferMatrices();
-    if (ell >= transfer_matrices.size())
-      continue;
-    const auto& S = transfer_matrices[ell];
-    for (unsigned int g = 0; g < groupset.GetNumGroups(); ++g)
-    {
-      const auto row = groupset.first_group + g;
-      const auto& cols = S.rowI_indices[row];
-      for (size_t t = 0; t < cols.size(); ++t)
-        if (cols[t] == row)
-          delta_g[g] = std::max(S.rowI_values[row][t], 0.0);
-    }
-  }
-  return delta;
+  const auto& transfer_matrices = xs.GetTransferMatrices();
+  if (ell >= transfer_matrices.size())
+    return 0.0;
+  const auto& S = transfer_matrices[ell];
+  const auto& cols = S.rowI_indices[row];
+  for (size_t t = 0; t < cols.size(); ++t)
+    if (cols[t] == row)
+      return S.rowI_values[row][t];
+  return 0.0;
 }
 
 /**
@@ -70,6 +59,28 @@ ForEachGroupsetMoment(const DiscreteOrdinatesProblem& do_problem,
 }
 
 } // namespace
+
+SweepChunk::TotalXSShift
+MomentMultigrid::MakeDeltaCorrection(const DiscreteOrdinatesProblem& do_problem,
+                                     const LBSGroupset& groupset,
+                                     const unsigned int level,
+                                     const unsigned int next_level)
+{
+  SweepChunk::TotalXSShift delta;
+  for (const auto& [block_id, xs] : do_problem.GetBlockID2XSMap())
+  {
+    auto& delta_g = delta[block_id];
+    delta_g.assign(groupset.GetNumGroups(), 0.0);
+    for (unsigned int g = 0; g < groupset.GetNumGroups(); ++g)
+    {
+      const auto row = groupset.first_group + g;
+      delta_g[g] = std::max(
+        0.5 * (WithinGroupMoment(*xs, next_level + 1, row) + WithinGroupMoment(*xs, level, row)),
+        0.0);
+    }
+  }
+  return delta;
+}
 
 std::vector<unsigned int>
 MomentMultigrid::GetLevels(const unsigned int scattering_order)
@@ -101,6 +112,9 @@ MomentMultigrid::Apply(SweepWGSContext& gs_context,
   // Sources go to scratch, so the problem's source moments are left unchanged.
   const auto q_override = gs_context.RedirectSourceMoments(true);
   const auto q = q_vector.Block(block);
+  // Fine-sweep delta correction, which the groupset's source function removes from the
+  // within-group scattering.
+  const auto* fine_delta = do_problem.GetMomentMultigridFineDelta(groupset);
 
   // Sets `out` to the in-groupset scattering source of the groupset flux moments `phi`.
   const auto scattering_source = [&](std::span<const double> phi, std::vector<double>& out)
@@ -114,8 +128,9 @@ MomentMultigrid::Apply(SweepWGSContext& gs_context,
     out.assign(q.begin(), q.end());
   };
 
-  // Residual source of the first coarse level: the in-groupset scattering of the fine change. It
-  // is formed before the coarse sweeps. `phi_change` and `phi_new` may be the same memory.
+  // Residual source of the first coarse level: the in-groupset scattering of the fine change, with
+  // the fine-sweep delta correction of the groupset's source function. It is formed before the
+  // coarse sweeps. `phi_change` and `phi_new` may be the same memory.
   std::vector<double> residual;
   scattering_source(phi_change, residual);
 
@@ -137,9 +152,14 @@ MomentMultigrid::Apply(SweepWGSContext& gs_context,
   std::vector<double> correction(block_size, 0.0);
   std::vector<double> error(block_size, 0.0);
   std::vector<double> lagged_psi = delayed_psi_change;
-  for (const auto level : GetLevels(groupset.quadrature->GetScatteringOrder()))
+  const auto levels = GetLevels(groupset.quadrature->GetScatteringOrder());
+  for (size_t k = 0; k < levels.size(); ++k)
   {
-    const auto delta = MakeDeltaCorrection(do_problem, groupset, level + 1);
+    // The moments above the next level are corrected by this level only. The last level is
+    // followed by the scalar-flux WGDSA correction, so its delta, sigma_{1,gg}, makes it isotropic.
+    const auto level = levels[k];
+    const auto next_level = k + 1 < levels.size() ? levels[k + 1] : 0U;
+    const auto delta = MakeDeltaCorrection(do_problem, groupset, level, next_level);
 
     // One sweep of the delta-corrected error equation, with the residual source restricted to
     // the moments of degree ell <= level and the lagged residual as the incoming flux.
@@ -166,12 +186,17 @@ MomentMultigrid::Apply(SweepWGSContext& gs_context,
                             correction[dof] += error[dof];
                           });
 
-    // Residual of the level: the delta-corrected in-groupset scattering of its correction.
+    // Residual of the level: the delta-corrected in-groupset scattering of its correction. The
+    // groupset's source function already removes the fine-sweep delta, if any. The level's delta
+    // replaces it.
     scattering_source(error, residual);
     ForEachGroupsetMoment(do_problem,
                           groupset,
                           [&](size_t dof, unsigned int, unsigned int g, unsigned int block_id)
-                          { residual[dof] -= delta.at(block_id)[g] * error[dof]; });
+                          {
+                            const double fine = fine_delta ? fine_delta->at(block_id)[g] : 0.0;
+                            residual[dof] += (fine - delta.at(block_id)[g]) * error[dof];
+                          });
   }
   restore.Restore();
 

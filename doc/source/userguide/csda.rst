@@ -408,6 +408,22 @@ correction to the moments up to its order. With ``apply_wgdsa`` the CSDA WGDSA
 correction is then computed from the residual of the last level. See
 :ref:`theory_csda_moment_multigrid`.
 
+``moment_multigrid_fine_delta`` also applies the optimal delta correction to
+the sweep at order :math:`L`, which speeds up the angular moments above
+:math:`L/2` that no coarse level corrects. With WGDSA it reduces the iterations
+by about a third in 1D and 3D, and by 10 to 20% with opposing reflecting
+boundaries. It leaves the solution unchanged only with a
+Galerkin quadrature, such as ``GLProductQuadrature1DSlab`` with
+``n_polar = scattering_order + 1``. With the product quadratures of 2D and 3D
+problems it changes the solution by the part of the angular flux that the
+moments up to :math:`L` do not represent. The change is small when the flux is
+nearly azimuthally symmetric and ``n_polar = scattering_order + 1``, because the
+polar angles and Legendre moments then form a Galerkin pair. In a normally
+incident 3D beam problem at P7, the total flux changed by less than
+:math:`10^{-4}` of its peak with 8 polar angles. With 16 polar angles it changed
+by 0.6% near the beam entry, which more than doubled the difference from the
+P15 solution. Check the change on the problem before relying on it.
+
 .. code-block:: python
 
    groupsets=[

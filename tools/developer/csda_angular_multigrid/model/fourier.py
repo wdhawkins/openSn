@@ -1,5 +1,5 @@
 """Continuous-space slab Fourier analysis of OpenSn's CSDA source iteration with
-angular-multigrid (P_L cascade + delta correction) and DSA.
+angular-multigrid (P_L cascade + optimal delta correction) and DSA.
 
 Model: error mode exp(i*lam*x) in an infinite homogeneous slab, S_N Gauss-Legendre angles,
 Legendre moments 0..L, multigroup energy with the OpenSn linear-discontinuous-in-energy CSDA
@@ -27,9 +27,12 @@ class Model:
         self.Mcache = {}
 
     # ---- directional sweep operator ------------------------------------------------------
-    def Hd(self, lam, mu, st):
-        """Psi response (G x G) of the CSDA energy sweep for one direction to a Psi-row source."""
+    def Hd(self, lam, mu, st, st_slope=None):
+        """Psi response (G x G) of the CSDA energy sweep for one direction to a Psi-row source.
+
+        st_slope: total cross section of the energy-slope equation (default st)."""
         G, S, dE, ch = self.G, self.S, self.dE, self.charged
+        st_slope = st if st_slope is None else st_slope
         A = np.zeros((2 * G, 2 * G), dtype=complex)
         im = 1j * lam * mu
         for g in range(G):
@@ -37,7 +40,7 @@ class Model:
                 A[g, g] = im + st[g] + S[g] / dE[g]
                 A[g, G + g] = -S[g]
                 A[G + g, g] = 3.0 * S[g] / dE[g] ** 2
-                A[G + g, G + g] = im + st[g] + 3.0 * S[g] / dE[g]
+                A[G + g, G + g] = im + st_slope[g] + 3.0 * S[g] / dE[g]
                 if g > 0 and ch[g - 1]:
                     A[g, g - 1] = -S[g - 1] / dE[g - 1]
                     A[g, G + g - 1] = S[g - 1]
@@ -56,7 +59,7 @@ class Model:
             self.Mcache[N] = (mu, w)
         return self.Mcache[N]
 
-    def H(self, lam, st, N, Lin, Lout):
+    def H(self, lam, st, N, Lin, Lout, st_slope=None):
         """Source moments (G,Lin+1) -> flux moments (G,Lout+1), (g major, l minor)."""
         mu, w = self.quad(N)
         Lmax = max(Lin, Lout)
@@ -65,7 +68,7 @@ class Model:
         d2m = w[None, :] * P[:Lout + 1]  # (Lout+1, Nd)
         out = np.zeros((self.G * (Lout + 1), self.G * (Lin + 1)), dtype=complex)
         for d in range(N):
-            out += np.kron(self.Hd(lam, mu[d], st), np.outer(d2m[:, d], m2d[:, d]))
+            out += np.kron(self.Hd(lam, mu[d], st, st_slope), np.outer(d2m[:, d], m2d[:, d]))
         return out
 
     def Sig(self, L, delta=None):
@@ -80,6 +83,10 @@ class Model:
             E[l, l] = 1.0
             out += np.kron(s, E)
         return out
+
+    def sd(self, ell):
+        """Within-group scattering moment ell (zero beyond the library)."""
+        return np.diag(self.sig[ell]) if ell < len(self.sig) else np.zeros(self.G)
 
     def restrict(self, Lfrom, Lto):
         G = self.G
@@ -112,19 +119,32 @@ class Model:
         return np.linalg.inv(A)
 
     # ---- iteration operators -------------------------------------------------------------
-    def T(self, lam, levels=(), dsa=None, delta=True, coarse_quad=False, N=None):
-        """Error-propagation matrix of one outer iteration."""
+    def T(self, lam, levels=(), dsa=None, delta=True, coarse_quad=False, N=None,
+          fine_delta=False):
+        """Error-propagation matrix of one outer iteration.
+
+        fine_delta: the fine sweep removes the optimal delta of order L (next level levels[0])
+        from the group-average equation and the within-group scattering, as OpenSn's groupset
+        option moment_multigrid_fine_delta does."""
         G, L = self.G, self.L
         N = N or (L + 1)
         nf = G * (L + 1)
         I = np.eye(nf)
-        SigF = self.Sig(L)
-        HF = self.H(lam, self.st, N, L, L)
+        df = (np.maximum(0.5 * (self.sd(levels[0] + 1) + self.sd(L)), 0.0)
+              if fine_delta and len(levels) else None)
+        SigF = self.Sig(L, df)
+        HF = (self.H(lam, self.st - df, N, L, L, st_slope=self.st) if df is not None
+              else self.H(lam, self.st, N, L, L))
         T = HF @ SigF  # x_half = T x
         R = SigF @ (T - I)  # residual source moments (all L), as operator on x
         Lprev = L
-        for Lk in levels:
-            dk = np.maximum(np.diag(self.sig[Lk + 1]), 0.0) if delta else np.zeros(G)
+        levels = list(levels)
+        for k, Lk in enumerate(levels):
+            # Morel-Manteuffel optimal delta (Eq. A4) for the moments that only this level
+            # corrects; the next level after the last one is the scalar-flux DSA (order 0).
+            nxt = levels[k + 1] if k + 1 < len(levels) else 0
+            dk = (np.maximum(0.5 * (self.sd(nxt + 1) + self.sd(Lk)), 0.0) if delta
+                  else np.zeros(G))
             Nk = (Lk + 1) if coarse_quad else N
             Rk = self.restrict(Lprev, Lk) @ R
             Hk = self.H(lam, self.st - dk, Nk, Lk, Lk)

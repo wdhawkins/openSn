@@ -151,7 +151,9 @@ public:
   /**
    * Subtracts `shift` from the total cross section in the following sweeps, or removes the shift
    * when `shift` is null. The shift must outlive its use. Only the CSDA sweep chunk supports a
-   * shift; the others reject a non-null one.
+   * shift; the others reject a non-null one. The CSDA chunk applies it to the group-average and
+   * energy-slope equations, in place of the problem's fine-sweep delta correction
+   * (DiscreteOrdinatesProblem::GetMomentMultigridFineDelta).
    */
   virtual void SetTotalXSShift(const TotalXSShift* shift);
 

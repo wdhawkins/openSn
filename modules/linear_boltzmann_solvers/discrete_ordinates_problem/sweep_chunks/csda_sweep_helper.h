@@ -30,7 +30,10 @@ struct CSDALocalSolveContext
 {
   size_t gsg = 0;
   size_t gs_gi = 0;
+  /// Total cross section of the group-average equation.
   double sigma_tg = 0.0;
+  /// Total cross section of the energy-slope equation.
+  double sigma_tg_slope = 0.0;
   double cell_volume = 0.0;
   const DenseMatrix<double>* Amat = nullptr;
   const DenseMatrix<double>* M = nullptr;
@@ -226,7 +229,7 @@ SolveCSDALocalSystem(const CSDALocalSolveContext& ctx,
   }
 
   Aext(cell_num_nodes, cell_num_nodes) =
-    slope_stream_coeff + sigma_tg * cell_volume + (3.0 * Sg * cell_volume / dEg);
+    slope_stream_coeff + ctx.sigma_tg_slope * cell_volume + (3.0 * Sg * cell_volume / dEg);
   b_ext(cell_num_nodes) = slope_rhs_stream + rhs_csda_gm1;
 
   GaussElimination(Aext, b_ext, cell_num_nodes + 1);

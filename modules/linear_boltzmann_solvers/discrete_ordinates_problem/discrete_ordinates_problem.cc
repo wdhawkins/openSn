@@ -20,6 +20,7 @@
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/source_functions/transient_source_function.h"
 #include "modules/linear_boltzmann_solvers/lbs_problem/groupset/lbs_groupset.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/wgdsa.h"
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/moment_multigrid.h"
 #include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/acceleration/tgdsa.h"
 #include "framework/mesh/mesh/mesh.h"
 #include "framework/math/spatial_discretization/finite_element/piecewise_linear/piecewise_linear_discontinuous.h"
@@ -500,6 +501,9 @@ DiscreteOrdinatesProblem::CheckConfigurationErrors(std::vector<std::string>& err
   // supports, and its first coarse level is half the scattering order.
   for (const auto& groupset : groupsets_)
   {
+    if (groupset.moment_multigrid_fine_delta and not groupset.apply_moment_multigrid)
+      errors.emplace_back("Groupset " + std::to_string(groupset.id) +
+                          ": moment_multigrid_fine_delta requires apply_moment_multigrid.");
     if (not groupset.apply_moment_multigrid)
       continue;
     if (not options_.csda_enabled)
@@ -854,6 +858,55 @@ DiscreteOrdinatesProblem::InitializeSourceFunction()
     SetActiveSetSourceFunction(
       std::bind(&SourceFunction::operator(), src_function, _1, _2, _3, _4)); // NOLINT
   }
+
+  // The fine sweep of a moment-multigrid groupset may remove the optimal delta of its own
+  // scattering order, the midpoint of the moments of degree L and L_1 + 1 that only it corrects
+  // (L_1 = L / 2, the first coarse level).
+  moment_multigrid_fine_delta_.assign(groupsets_.size(), {});
+  for (const auto& groupset : groupsets_)
+    if (groupset.apply_moment_multigrid and groupset.moment_multigrid_fine_delta)
+      moment_multigrid_fine_delta_[static_cast<size_t>(groupset.id)] =
+        MomentMultigrid::MakeDeltaCorrection(*this,
+                                             groupset,
+                                             scattering_order_,
+                                             MomentMultigrid::GetLevels(scattering_order_).front());
+
+  wgs_source_function_ = [this](const LBSGroupset& groupset,
+                                const GroupsetBlockedSpan<double>& q,
+                                const GroupsetBlockedSpan<const double>& phi,
+                                const SourceFlags source_flags)
+  {
+    active_set_source_function_(groupset, q, phi, source_flags);
+    const auto* delta = GetMomentMultigridFineDelta(groupset);
+    if (delta == nullptr or not(source_flags & APPLY_WGS_SCATTER_SOURCES) or
+        (source_flags & SUPPRESS_WG_SCATTER))
+      return;
+    const auto num_moments = GetNumMoments();
+    const auto block = GetFluxBlock(groupset);
+    const auto q_block = q.Block(block);
+    const auto phi_block = phi.Block(block);
+    for (const auto& cell : grid_->GetLocalCells())
+    {
+      const auto& transport_view = cell_transport_views_[cell->local_id];
+      const auto& delta_g = delta->at(cell->block_id);
+      for (int i = 0; i < transport_view.GetNumNodes(); ++i)
+        for (unsigned int m = 0; m < num_moments; ++m)
+        {
+          const auto dof = transport_view.MapBlockDOF(i, m, groupset.first_group);
+          for (unsigned int g = 0; g < groupset.GetNumGroups(); ++g)
+            q_block[dof + g] -= delta_g[g] * phi_block[dof + g];
+        }
+    }
+  };
+}
+
+const SweepChunk::TotalXSShift*
+DiscreteOrdinatesProblem::GetMomentMultigridFineDelta(const LBSGroupset& groupset) const
+{
+  const auto id = static_cast<size_t>(groupset.id);
+  if (id >= moment_multigrid_fine_delta_.size() or moment_multigrid_fine_delta_[id].empty())
+    return nullptr;
+  return &moment_multigrid_fine_delta_[id];
 }
 
 void
@@ -1015,10 +1068,8 @@ void
 DiscreteOrdinatesProblem::InitializeSolverSchemes()
 {
   CALI_CXX_MARK_SCOPE("InitializeSolverSchemes");
-  auto solver_scheme =
-    BuildSolvers(*this,
-                 active_set_source_function_,
-                 [this](LBSGroupset& groupset) { return SetSweepChunk(groupset); });
+  auto solver_scheme = BuildSolvers(
+    *this, wgs_source_function_, [this](LBSGroupset& groupset) { return SetSweepChunk(groupset); });
   ags_solver_ = std::move(solver_scheme.ags_solver);
   wgs_contexts_ = std::move(solver_scheme.wgs_contexts);
   wgs_solvers_ = std::move(solver_scheme.wgs_solvers);

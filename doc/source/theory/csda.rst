@@ -320,9 +320,11 @@ approximates the error equation by one sweep from a zero initial error,
 
    \left(\mathbf{H}-\delta_k\right)\epsilon_k=\mathbf{M}\,r_{k-1}^{(L_k)},
    \qquad
-   \delta_{k,g}=\max\left(\sigma_{L_k+1,g\rightarrow g},\,0\right),
+   \delta_{k,g}=\max\left(\frac{\sigma_{L_{k+1}+1,g\rightarrow g}
+   +\sigma_{L_k,g\rightarrow g}}{2},\,0\right),
 
-where :math:`r^{(L_k)}` keeps the moments :math:`\ell\le L_k`, and
+where :math:`r^{(L_k)}` keeps the moments :math:`\ell\le L_k`, :math:`L_{k+1}`
+is the order of the next level (:math:`L_{k+1}=0` after the last level), and
 :math:`\delta_k` is subtracted from the total cross section of every group
 :math:`g` in the sweep. The correction :math:`\epsilon_k` is added to the
 moments :math:`\ell\le L_k` of the iterate only, and the residual of the level,
@@ -333,15 +335,62 @@ moments :math:`\ell\le L_k` of the iterate only, and the residual of the level,
 
 with :math:`\delta_k` subtracted from every within-group scattering moment, is
 the source of the next level. The within-group delta correction
-:math:`\delta_k` is the extended transport correction of the truncated
-expansion: it removes the part of the scattering kernel that moments
-:math:`\ell\le L_k` represent worst, and it leaves the absorption cross section
+:math:`\delta_k` removes a forward delta function from the scattering kernel.
+The moments :math:`L_{k+1}<\ell\le L_k` are corrected by level :math:`k` only,
+and one sweep reduces the error in moment :math:`\ell` by about
+:math:`|\sigma_{\ell,g\rightarrow g}-\delta_k|/(\sigma_{0,g\rightarrow g}-\delta_k)`.
+For scattering moments that decrease with :math:`\ell`, the midpoint
+:math:`\delta_k` above minimizes the largest of these factors (Morel and
+Manteuffel's optimal correction, Eq. (A4) of :cite:`morel1991angular`), while
+subtracting :math:`\sigma_{L_k+1,g\rightarrow g}` (the standard extended
+transport correction) leaves the factor of :math:`\ell=L_{k+1}+1` larger. The
+last level (:math:`L_k=1`) has :math:`\delta_k=\sigma_{1,g\rightarrow g}`,
+so its sweep is isotropic with the transport cross section and its residual has
+no first-moment part. Any within-group delta leaves the absorption cross section
 :math:`\sigma_t-\sigma_{0,g\rightarrow g}` and the transport cross section
 :math:`\sigma_t-\sigma_{1,g\rightarrow g}` unchanged. The diffusion operator of
-:ref:`theory_csda_wgdsa` is therefore also the P1 approximation of the
-delta-corrected equation of the last level, so with ``apply_wgdsa`` the scalar
-moment of its residual :math:`r_k` drives the WGDSA correction of equation
-:eq:`csda-wgdsa` in place of :math:`\boldsymbol{\Sigma}\,\delta\Phi`.
+:ref:`theory_csda_wgdsa` is therefore the P1 approximation of the isotropic
+equation of the last level, and with ``apply_wgdsa`` the scalar moment of its
+residual :math:`r_k` drives the WGDSA correction of equation
+:eq:`csda-wgdsa` in place of :math:`\boldsymbol{\Sigma}\,\delta\Phi`. The
+coarse levels approximate the error equation only, so the delta corrections
+change the convergence rate and not the converged solution.
+
+No level corrects the moments :math:`L_1<\ell\le L`, so the fine sweep alone
+sets their convergence. With the groupset option
+``moment_multigrid_fine_delta``, the fine sweep removes the optimal delta of
+its own order as well,
+
+.. math::
+
+   \delta_{0,g}=\max\left(\frac{\sigma_{L_1+1,g\rightarrow g}
+   +\sigma_{L,g\rightarrow g}}{2},\,0\right),
+
+from the total cross section of the group-average equation of the sweep and
+from every within-group scattering moment of the groupset's scattering source,
+and the residual of the first level uses the same corrected scattering. The
+energy-slope equation of the CSDA sweep keeps :math:`\sigma_t`: it has no
+within-group scattering source, so removing the delta there would change the
+solution. With :math:`\mathbf{D}` the discrete-to-moment operator, the delta
+correction of the fine sweep replaces the discrete equations
+:math:`(\mathbf{H}-\mathbf{M}\boldsymbol{\Sigma}\mathbf{D})\Psi=Q` of the angular
+flux :math:`\Psi` by
+
+.. math::
+
+   \left(\mathbf{H}-\delta_0-\mathbf{M}(\boldsymbol{\Sigma}-\delta_0)\mathbf{D}\right)\Psi
+   =\left(\mathbf{H}-\mathbf{M}\boldsymbol{\Sigma}\mathbf{D}\right)\Psi
+   -\delta_0\left(\mathbf{I}-\mathbf{M}\mathbf{D}\right)\Psi=Q,
+
+where :math:`\delta_0` acts on the group-average unknowns only. With a Galerkin
+quadrature, :math:`\mathbf{M}\mathbf{D}=\mathbf{I}` and the solution is
+unchanged. This includes Gauss-Legendre quadrature in a slab with
+:math:`N=L+1` directions. With other quadratures the solution changes by the
+part of the angular flux that the moments :math:`\ell\le L` do not represent, an
+angular truncation error. A product quadrature with :math:`L+1` Gauss polar
+angles is Galerkin for the azimuthally symmetric part of the flux, so the change
+is small when the flux is nearly azimuthally symmetric. The option is therefore
+off by default.
 
 The lagged angular fluxes of opposing reflecting boundaries and broken cycles
 are unknowns of the iteration as well. Each coarse sweep reads, as its lagged

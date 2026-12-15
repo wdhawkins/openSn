@@ -1515,6 +1515,13 @@ WrapLBS(py::module& slv)
               cross sections, corrects the flux moments up to that order. With ``apply_wgdsa``,
               WGDSA is applied to the residual of the last level. Each iteration costs
               1 + floor(log2(L)) sweeps. See :ref:`theory_csda_moment_multigrid`.
+          - moment_multigrid_fine_delta: bool, default=False
+              Also apply the optimal delta correction to the sweeps at the scattering order L
+              (requires ``apply_moment_multigrid``): they remove a forward delta function from
+              the total and within-group scattering cross sections, which speeds up the
+              multigrid. The solution is unchanged with a Galerkin quadrature
+              (Gauss-Legendre in a slab) and changes by an angular truncation error otherwise.
+              See :ref:`theory_csda_moment_multigrid`.
           - apply_tgdsa: bool, default=False
               Enable two-grid DSA for this groupset. After each groupset iteration (after
               WGDSA), one energy-collapsed diffusion solve corrects the error mode that the

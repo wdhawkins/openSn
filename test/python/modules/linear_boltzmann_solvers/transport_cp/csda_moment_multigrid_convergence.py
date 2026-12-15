@@ -6,32 +6,42 @@
 
 An aluminum slab 0.2 cm thick (about 100 mean free paths in the least collisional group) with
 vacuum boundaries and a uniform isotropic source in every group is solved with classic Richardson
-and moment multigrid without DSA, starting at scattering orders 15 (coarse levels 7, 3, 1) and 7
-(coarse levels 3, 1) with the same S16 quadrature at every level.
+and moment multigrid without DSA, from scattering order 15 (CEPXS-BFP library Al_40ge_p15,
+coarse levels 7, 3, 1) and from scattering order 7 (the same deck at Legendre order 7,
+Al_40ge_p7, coarse levels 3, 1), with the same S16 quadrature at every level.
 
 Its slowest error modes are the spatially flat modes of the interior, whose decay is independent of
 the spatial discretization. A Fourier analysis of the same scheme for an infinite medium (S16
-Gauss-Legendre, the CEPXS-BFP Al_40ge_p15 library truncated at the scattering order, the
-linear-discontinuous-in-energy CSDA sweep, Jacobi coupling of the groups, and the delta correction
-delta_g = max(sigma_{L_k+1,gg}, 0) at level L_k) gives spectral radii 0.8470 (P15) and 0.8617 (P7);
-source iteration has 0.9917. Iterating that infinite-medium error operator from a zero initial
+Gauss-Legendre, the linear-discontinuous-in-energy CSDA sweep, Jacobi coupling of the groups, and
+Morel and Manteuffel's optimal delta correction
+delta_g = max((sigma_{L_{k+1}+1,gg} + sigma_{L_k,gg}) / 2, 0) at level L_k, with L_{k+1} = 0 after
+the last level) gives spectral radii 0.7257 (P15) and 0.7282 (P7); source iteration has 0.9917 and
+0.9792, and the multigrid without the delta correction 0.9674 and 0.9390. In both cases the scalar
+moment converges slowest, so iterating that infinite-medium error operator from a zero initial
 guess with OpenSn's convergence test (the pointwise change relative to the local scalar flux, with
-the rate estimate of ConvergenceRateEstimator) needs 152 (P15) and 169 (P7) iterations to
-l_abs_tol = 1e-10. tools/developer/csda_angular_multigrid/model/mmg_test_reference.py computes
+the rate estimate of ConvergenceRateEstimator) gives the iteration counts to l_abs_tol = 1e-10:
+79 (P15) and 80 (P7). tools/developer/csda_angular_multigrid/model/mmg_test_reference.py computes
 these values and the infinite-medium solution below.
 
 The test prints the iteration counts, recovered from the sweep count (one fine sweep and one sweep
-per coarse level per iteration, plus the final sweep). Without the delta correction neither case
-converges within the 400-iteration limit, and source iteration needs thousands of iterations.
+per coarse level per iteration, plus the final sweep).
 
 A third case solves a 0.001 cm slab of 4 cells between reflecting boundaries from P15 with moment
 multigrid and WGDSA. Its transport goes through the lagged reflected angular fluxes, which the
-acceleration corrects with the angular expansion of its moment correction; it converges in 81
-iterations, where correcting the lagged fluxes with the scalar correction alone needs 96. The slab
-is an infinite medium, so its scalar flux must equal the infinite-medium solution of the same
-discrete energy and angle equations, from the Fourier analysis's spatially flat operator:
-5.1452566300671e-03, 1.1857418915854e-01, and 1.5268601075267e-01 in groups 0, 20, and 39. The test
-prints the largest relative difference from these.
+acceleration corrects with the angular expansion of its moment correction; it converges in 74
+iterations. The slab is an infinite medium, so its scalar flux must equal the infinite-medium
+solution of the same discrete energy and angle equations, from the Fourier analysis's spatially
+flat operator: 5.1452566300671e-03, 1.1857418915854e-01, and 1.5268601075267e-01 in groups 0, 20,
+and 39. The test prints the largest relative difference from these.
+
+The groupset option moment_multigrid_fine_delta also removes the optimal delta of order 15,
+delta_g = max((sigma_{8,gg} + sigma_{15,gg}) / 2, 0), from the fine sweep's group-average equation
+and within-group scattering. In a slab, S16 Gauss-Legendre with P15 scattering is a Galerkin
+quadrature, so this leaves the solution unchanged: the reflecting case repeated with the option
+must again give the infinite-medium solution. It speeds up the moments 8 to 15, which only the fine
+sweep corrects, so it pays off with WGDSA: the Fourier analysis of the vacuum slab with moment
+multigrid and WGDSA gives spectral radii 0.5746 without and 0.4031 with the option, and the
+test prints the iteration counts of both, 32 and 21, with a 50-cell mesh.
 """
 
 import os
@@ -51,11 +61,12 @@ rank = MPI.COMM_WORLD.rank
 INFINITE_MEDIUM_PHI = {0: 5.1452566300671e-03, 20: 1.1857418915854e-01, 39: 1.5268601075267e-01}
 
 
-def solve(scattering_order, num_cells=200, width=0.2, boundary="vacuum", apply_wgdsa=False):
+def solve(scattering_order, num_cells=200, width=0.2, boundary="vacuum", apply_wgdsa=False,
+          fine_delta=False):
     xs = MultiGroupXS()
     xs.LoadFromCEPXS(
         os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                     "../../../../assets/xs/Al_40ge_p15_CEPXS_CSDA.bxslib"),
+                     f"../../../../assets/xs/Al_40ge_p{scattering_order}_CEPXS_CSDA.bxslib"),
         material_id=0,
         csda_format=True)
     num_groups = xs.num_groups
@@ -76,6 +87,7 @@ def solve(scattering_order, num_cells=200, width=0.2, boundary="vacuum", apply_w
                 "l_abs_tol": 1.0e-10,
                 "l_max_its": 400,
                 "apply_moment_multigrid": True,
+                "moment_multigrid_fine_delta": fine_delta,
                 "apply_wgdsa": apply_wgdsa,
                 "wgdsa_l_abs_tol": 1.0e-12,
                 "wgdsa_solver_policy": "direct",
@@ -120,8 +132,16 @@ if __name__ == "__main__":
     reflecting, reflecting_problem = solve(
         15, num_cells=4, width=1.0e-3, boundary="reflecting", apply_wgdsa=True)
     reflecting_err = max_relative_error_to_infinite_medium(reflecting_problem)
+    _, fine_reflecting_problem = solve(
+        15, num_cells=4, width=1.0e-3, boundary="reflecting", apply_wgdsa=True, fine_delta=True)
+    fine_reflecting_err = max_relative_error_to_infinite_medium(fine_reflecting_problem)
+    wgdsa, _ = solve(15, num_cells=50, apply_wgdsa=True)
+    fine_wgdsa, _ = solve(15, num_cells=50, apply_wgdsa=True, fine_delta=True)
     if rank == 0:
         print(f"MMG_P15_ITERATIONS={p15}")
         print(f"MMG_P7_ITERATIONS={p7}")
         print(f"MMG_WGDSA_REFLECTING_ITERATIONS={reflecting}")
         print(f"MMG_WGDSA_REFLECTING_MAX_REL_ERR={reflecting_err:.6e}")
+        print(f"MMG_FINE_DELTA_WGDSA_REFLECTING_MAX_REL_ERR={fine_reflecting_err:.6e}")
+        print(f"MMG_WGDSA_ITERATIONS={wgdsa}")
+        print(f"MMG_FINE_DELTA_WGDSA_ITERATIONS={fine_wgdsa}")

@@ -87,6 +87,13 @@ AAHCSDASweepChunk::Sweep(AngleSet& angle_set)
   std::vector<double> psiE_gsg(gs_size, 0.0);
 
   const auto& spds = angle_set.GetSPDS();
+
+  // A coarse moment-multigrid shift applies to the group-average and energy-slope equations and
+  // replaces the fine-sweep delta correction, which applies to the group-average equation only:
+  // the within-group scattering source that compensates it has no energy-slope part.
+  const auto* fine_shift =
+    total_xs_shift_ ? nullptr : problem_.GetMomentMultigridFineDelta(groupset_);
+  const auto* average_shift = total_xs_shift_ ? total_xs_shift_ : fine_shift;
   const auto& spls = spds.GetLocalSubgrid();
   const size_t num_spls = spls.size();
 
@@ -105,7 +112,8 @@ AAHCSDASweepChunk::Sweep(AngleSet& angle_set)
 
     const auto& xs = xs_.at(cell.block_id);
     const auto& sigma_t = xs->GetSigmaTotal();
-    const double* sigma_t_shift =
+    const double* sigma_t_shift = average_shift ? average_shift->at(cell.block_id).data() : nullptr;
+    const double* sigma_t_slope_shift =
       total_xs_shift_ ? total_xs_shift_->at(cell.block_id).data() : nullptr;
     const auto csda_data = MakeCSDAMaterialData(*xs, energy_);
 
@@ -209,12 +217,15 @@ AAHCSDASweepChunk::Sweep(AngleSet& angle_set)
       for (size_t gsg = 0; gsg < gs_size; ++gsg)
       {
         const double sigma_tg = sigma_t[gs_gi + gsg] - (sigma_t_shift ? sigma_t_shift[gsg] : 0.0);
+        const double sigma_tg_slope =
+          sigma_t[gs_gi + gsg] - (sigma_t_slope_shift ? sigma_t_slope_shift[gsg] : 0.0);
 
         if (charged_groups_[gs_gi + gsg])
         {
           const CSDALocalSolveContext csda_ctx{gsg,
                                                gs_gi,
                                                sigma_tg,
+                                               sigma_tg_slope,
                                                cell_volume,
                                                &Amat,
                                                &M,

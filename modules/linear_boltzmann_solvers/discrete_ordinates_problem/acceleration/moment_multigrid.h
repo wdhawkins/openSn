@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "modules/linear_boltzmann_solvers/discrete_ordinates_problem/sweep_chunks/sweep_chunk.h"
 #include <span>
 #include <vector>
 
@@ -10,6 +11,7 @@ namespace opensn
 {
 
 struct SweepWGSContext;
+class DiscreteOrdinatesProblem;
 
 /**
  * Moment-space multigrid (Morel and Manteuffel's angular multigrid for forward-peaked scattering)
@@ -19,12 +21,24 @@ struct SweepWGSContext;
  * a transport equation whose source is the in-groupset scattering of the sweep's change. Each
  * coarse level of scattering order L_k = L/2, L/4, ..., 1 approximates that error with one sweep
  * with the same quadrature, keeping only the moments of degree ell <= L_k. Its operator applies
- * the within-group delta correction delta_g = max(sigma_{L_k+1,gg}, 0) to the total and
- * within-group scattering cross sections, so the coarse operator keeps the absorption and
- * transport cross sections of the fine one. The coarse sweep's correction is added only to the
- * moments of degree ell <= L_k, and its residual, the delta-corrected scattering of that
- * correction, is the source of the next level. With WGDSA, the scalar part of the residual of the
- * last level (L_k = 1) drives the diffusion correction.
+ * a within-group delta correction delta_g to the total and within-group scattering cross
+ * sections, so the coarse operator keeps the absorption and transport cross sections of the fine
+ * one. The delta is Morel and Manteuffel's optimal correction (Nucl. Sci. Eng. 107, 330 (1991),
+ * Eq. A4) for the moments that no coarser level corrects, L_{k+1} < ell <= L_k:
+ * delta_g = max((sigma_{L_{k+1}+1,gg} + sigma_{L_k,gg}) / 2, 0), which minimizes the largest
+ * factor |sigma_{ell,gg} - delta_g| / (sigma_{0,gg} - delta_g) of those moments. The last level
+ * (L_k = 1, followed by the scalar-flux diffusion correction, L_{k+1} = 0) gets
+ * delta_g = sigma_{1,gg}, which makes it isotropic with the transport cross section. The coarse
+ * sweep's correction is added only to the moments of degree ell <= L_k, and its residual, the
+ * delta-corrected scattering of that correction, is the source of the next level. With WGDSA,
+ * the residual of the last level, which has no first-moment part, drives the diffusion
+ * correction.
+ *
+ * With the groupset option moment_multigrid_fine_delta, the fine sweep also removes the optimal
+ * delta of order L (next level L/2) from its group-average equation and from the groupset's
+ * within-group scattering source (DiscreteOrdinatesProblem::GetMomentMultigridFineDelta), and the
+ * first level's residual is the scattering with that delta. The coarse levels replace it with
+ * their own delta, relative to the cross sections.
  *
  * The lagged angular fluxes of the iteration (opposing reflecting boundaries and broken cycles)
  * enter each coarse sweep as its incoming flux: the change of the lagged fluxes over the fine
@@ -38,6 +52,17 @@ class MomentMultigrid
 public:
   /// Coarse scattering orders below a fine order L: L/2, L/4, ..., 1. Empty for L <= 1.
   static std::vector<unsigned int> GetLevels(unsigned int scattering_order);
+
+  /**
+   * Within-group delta correction of a sweep that keeps the moments of degree ell <= level when
+   * the next coarser level keeps ell <= next_level (0 after the last level): Morel and
+   * Manteuffel's optimum max((sigma_{next_level+1,gg} + sigma_{level,gg}) / 2, 0), by block id
+   * and groupset group. Moments beyond the cross sections count as zero.
+   */
+  static SweepChunk::TotalXSShift MakeDeltaCorrection(const DiscreteOrdinatesProblem& do_problem,
+                                                      const LBSGroupset& groupset,
+                                                      unsigned int level,
+                                                      unsigned int next_level);
 
   /**
    * Adds the multigrid correction, and the WGDSA correction of the last level when the groupset

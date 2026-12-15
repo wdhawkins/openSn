@@ -94,6 +94,14 @@ LBSGroupset::GetInputParameters()
                               "Flag to turn on moment-space multigrid for this groupset: after "
                               "each sweep, error sweeps at successively halved scattering orders "
                               "correct the low flux moments. CSDA problems only.");
+  params.AddOptionalParameter(
+    "moment_multigrid_fine_delta",
+    false,
+    "Flag to also apply the optimal delta correction to the sweep at the problem's scattering "
+    "order (requires apply_moment_multigrid). The sweep then removes a forward delta function "
+    "from the total and within-group scattering cross sections. The solution is unchanged with a "
+    "Galerkin quadrature (Gauss-Legendre in a slab) and changes by an angular truncation error "
+    "otherwise.");
 
   // TG DSA options
   params.AddOptionalParameter(
@@ -195,6 +203,7 @@ LBSGroupset::Init(int aid)
   wgdsa_energy_coupling = false;
   apply_tgdsa = false;
   apply_moment_multigrid = false;
+  moment_multigrid_fine_delta = false;
   wgdsa_max_iters = 30;
   tgdsa_max_iters = 30;
   wgdsa_tol = 1.0e-4;
@@ -281,6 +290,7 @@ LBSGroupset::LBSGroupset( // NOLINT(cppcoreguidelines-pro-type-member-init)
   wgdsa_energy_coupling = params.GetParamValue<bool>("wgdsa_energy_coupling");
   apply_tgdsa = params.GetParamValue<bool>("apply_tgdsa");
   apply_moment_multigrid = params.GetParamValue<bool>("apply_moment_multigrid");
+  moment_multigrid_fine_delta = params.GetParamValue<bool>("moment_multigrid_fine_delta");
 
   wgdsa_tol = params.GetParamValue<double>("wgdsa_l_abs_tol");
   tgdsa_tol = params.GetParamValue<double>("tgdsa_l_abs_tol");
