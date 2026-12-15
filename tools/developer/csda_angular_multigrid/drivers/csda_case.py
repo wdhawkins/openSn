@@ -10,6 +10,8 @@ SteadyStateSourceSolver.Initialize, solve is Execute. Rank 0 prints one line
 
 with the timings, sweep count, and the volume-averaged scalar flux of groups 0, mid, and last of
 the first groupset (for comparison with the infinite-medium solution of reflecting problems).
+With --profile, rank 0 also saves the layer-averaged scalar flux of every group: per cell in a
+slab, in x layers in a square, and in x-by-z layers in the cube.
 """
 import argparse
 import json
@@ -46,9 +48,13 @@ ap.add_argument("--method", default="classic_richardson")
 ap.add_argument("--restart", type=int, default=30)
 ap.add_argument("--wgdsa", type=int, default=0)
 ap.add_argument("--mmg", type=int, default=0)
+ap.add_argument("--fine-delta", type=int, default=0,
+                help="moment_multigrid_fine_delta (omitted from the input when 0)")
 ap.add_argument("--tol", type=float, default=1.0e-10)
 ap.add_argument("--its", type=int, default=3000)
 ap.add_argument("--single-aggregation", type=int, default=0)
+ap.add_argument("--profile", default=None, help="save layer-averaged group fluxes (npy)")
+ap.add_argument("--profile-layers", type=int, default=8, help="layers per axis of the tet cube")
 a = ap.parse_args()
 comm = MPI.COMM_WORLD
 
@@ -97,6 +103,8 @@ if a.single_aggregation:
 groupsets = [dict(common, groups_from_to=(0, Ge - 1), apply_wgdsa=bool(a.wgdsa),
                   wgdsa_l_abs_tol=1.0e-12, wgdsa_solver_policy="direct",
                   apply_moment_multigrid=bool(a.mmg))]
+if a.fine_delta:
+    groupsets[0]["moment_multigrid_fine_delta"] = True
 if Ge < G:
     groupsets.append(dict(common, groups_from_to=(Ge, G - 1)))
 
@@ -153,3 +161,35 @@ if comm.rank == 0:
         "setup_s": t1 - t0, "solve_s": t2 - t1, "sweeps": solver.GetNumSweeps(),
         "ranks": comm.size, "threads": int(os.environ.get("OPENSN_NUM_THREADS", "0")),
         "groups": G, "L": L, "phi_avg": {str(g): v for g, v in avg.items()}}))
+
+if a.profile:
+    import numpy as np
+
+    def edges(n):
+        return [i * a.width / n for i in range(n + 1)]
+
+    def layer_avg(g, **box):
+        ffi = FieldFunctionInterpolationVolume()
+        ffi.SetOperationType("avg")
+        ffi.SetLogicalVolume(RPPLogicalVolume(**box))
+        ffi.AddFieldFunction(phi[g])
+        ffi.Execute()
+        return ffi.GetValue()
+
+    G1 = len(phi)
+    if a.geom == "slab":
+        z = edges(a.cells)
+        prof = np.array([[layer_avg(g, infx=True, infy=True, zmin=z[k], zmax=z[k + 1])
+                          for g in range(G1)] for k in range(a.cells)])
+    elif a.geom == "square":
+        x = edges(a.cells)
+        prof = np.array([[layer_avg(g, xmin=x[i], xmax=x[i + 1], infy=True, infz=True)
+                          for g in range(G1)] for i in range(a.cells)])
+    else:
+        n = a.cells if a.geom == "hex" else a.profile_layers
+        x = edges(n)
+        prof = np.array([[[layer_avg(g, xmin=x[i], xmax=x[i + 1], infy=True,
+                                     zmin=x[k], zmax=x[k + 1]) for g in range(G1)]
+                          for k in range(n)] for i in range(n)])
+    if comm.rank == 0:
+        np.save(a.profile, prof)

@@ -9,8 +9,16 @@ the quiet window (default 23:00-07:00, when the nightly CI runs), and it waits f
 end instead. Results are appended to OUT/results.jsonl; finished runs are skipped on restart.
 
   run_study.py run --build BUILD_DIR --source-root OPENSN_TREE --out OUT [--only REGEX]
+                   [--exclude REGEX] [--dsa-only] [--fine-delta] [--profiles]
   run_study.py list
   run_study.py summary --out OUT
+  run_study.py compare --base OUT_A --new OUT_B [--ref CASE_SUFFIX_MAP]
+
+--dsa-only skips the cases without WGDSA. --fine-delta runs only the multigrid cases, with
+moment_multigrid_fine_delta. --profiles saves
+the layer-averaged group fluxes of each case's first repeat in OUT/profiles. The quad and
+quad_opt groups are the fine-delta quadrature study: Galerkin slab quadratures (n_polar = L+1),
+non-Galerkin 3D P7 quadratures (16x32), and P15 references on the same 16x32 quadrature.
 
 BUILD_DIR goes on PYTHONPATH (pyopensn); OPENSN_TREE provides test/assets/mesh/cube3.2.msh.
 Libraries come from xs/benchmark and xs/mmg next to this script (tools/generate_libraries.py).
@@ -120,6 +128,30 @@ def cases():
             out.append(case(f"hex_beam_{method}_P7_{s}", "followup", 8, 15,
                             ["--geom", "hex", "--width", "0.2", "--cells", "10", "--source",
                              "beam"] + p7 + extra + SCHEMES[s]))
+    # Fine-delta quadrature study (MG+WGDSA). The fine delta leaves the solution unchanged with
+    # a Galerkin quadrature: in a slab Gauss with n_polar = L+1 (the order cases above use S16,
+    # Galerkin only at P15), and nearly so in 3D for an almost azimuthally symmetric flux with
+    # n_polar = L+1 (the P7 8x16 and P15 16x32 cases above). The P7 16x32 cases are not
+    # Galerkin, and the P15 16x32 solutions are their references for the P7 truncation error.
+    mg = SCHEMES["MG+WGDSA"]
+    for L, npolar in ((7, 8), (3, 4)):
+        out.append(case(f"quad_slab_Al_P{L}_S{npolar}_MG+WGDSA", "quad", 1, 2,
+                        ["--geom", "slab", "--width", "0.2", "--cells", "200",
+                         "--npolar", str(npolar)] + lib("Al", L) + mg))
+    tol = ["--tol", "1e-8", "--its", "1000"]
+    for L, q, est in ((7, (16, 32), 20), (15, (16, 32), 80)):
+        quad = ["--npolar", str(q[0]), "--nazimuthal", str(q[1])] + tol + lib("Al", L)
+        out.append(case(f"quad_hex_beam_rich_P{L}_q{q[0]}_MG+WGDSA", "quad", 32, est,
+                        ["--geom", "hex", "--width", "0.2", "--cells", "10", "--source",
+                         "beam"] + quad + mg))
+        out.append(case(f"quad_tet_hetero_P{L}_q{q[0]}_MG+WGDSA", "quad", 32, 2 * est,
+                        ["--geom", "tet", "--width", "0.032", "--bc", "vacuum", "--hetero", "1"]
+                        + quad + mg))
+    # P15 on a non-Galerkin 24x48 quadrature (optional, last).
+    quad = ["--npolar", "24", "--nazimuthal", "48"] + tol + lib("Al", 15)
+    out.append(case("quad_hex_beam_rich_P15_q24_MG+WGDSA", "quad_opt", 32, 240,
+                    ["--geom", "hex", "--width", "0.2", "--cells", "10", "--source", "beam"]
+                    + quad + mg))
     return out
 
 
@@ -207,6 +239,17 @@ def run(a):
 
     selected = [c for c in cases()
                 if re.search(a.only, c["name"]) or re.search(a.only, c["group"])]
+    if a.exclude:
+        selected = [c for c in selected
+                    if not (re.search(a.exclude, c["name"]) or re.search(a.exclude, c["group"]))]
+    if a.dsa_only:
+        selected = [c for c in selected if "--wgdsa" in c["args"]]
+    if a.fine_delta:
+        selected = [c for c in selected if "--mmg" in c["args"]]
+        for c in selected:
+            c["args"] = c["args"] + ["--fine-delta", "1"]
+    if a.profiles:
+        os.makedirs(os.path.join(a.out, "profiles"), exist_ok=True)
     if a.max_est is not None:
         selected = [c for c in selected if c["est_min"] <= a.max_est]
     # Longest first (multi-hour cases start early in the allowed day) or fastest first.
@@ -223,6 +266,9 @@ def run(a):
             args = list(c["args"])
             if c["args"][1] == "tet":
                 args += ["--mesh-file", mesh]
+            if a.profiles and rep == 0:
+                args += ["--profile", os.path.abspath(
+                    os.path.join(a.out, "profiles", c["name"] + ".npy"))]
             cmd = [a.mpiexec] + a.mpi_flags.split() + ["-n", str(c["ranks"]), sys.executable,
                                                        DRIVER] + args
             logfile = os.path.join(a.out, "logs", f"{c['name']}__r{rep}.log")
@@ -286,6 +332,55 @@ def summary(a):
               f"{spread:>32s} {statistics.median(r['setup_s'] for r in ok):8.2f} {err:>10s}{conv}")
 
 
+def compare(a):
+    """Per case in both result sets: iterations, sweeps, median solve time, speedup, and the
+    max relative change of the layer-averaged group flux and total flux (profiles)."""
+    import numpy as np
+
+    def load(out):
+        rows = {}
+        for line in open(os.path.join(out, "results.jsonl")):
+            r = json.loads(line)
+            if r.get("exit") == 0 and "solve_s" in r:
+                rows.setdefault(r["case"], []).append(r)
+        return rows
+
+    def profile(out, name):
+        p = os.path.join(out, "profiles", name + ".npy")
+        return np.load(p) if os.path.exists(p) else None
+
+    def change(x, y):
+        g = float((np.abs(x - y) / np.abs(x).max(axis=tuple(range(x.ndim - 1)))).max())
+        tx, ty = x.sum(-1), y.sum(-1)
+        return g, float(np.abs(tx - ty).max() / np.abs(tx).max())
+
+    A, B = load(a.base), load(a.new)
+    print(f"{'case':40s} {'its A>B':>10s} {'sweeps A>B':>11s} {'solve s A>B':>17s} "
+          f"{'speedup':>7s} {'dphi_g':>8s} {'dphi_tot':>8s}")
+    for c in cases():
+        n = c["name"]
+        if n not in A or n not in B:
+            continue
+        ra, rb = A[n][0], B[n][0]
+        ta = statistics.median(r["solve_s"] for r in A[n])
+        tb = statistics.median(r["solve_s"] for r in B[n])
+        pa, pb = profile(a.base, n), profile(a.new, n)
+        d = change(pa, pb) if pa is not None and pb is not None else (float("nan"),) * 2
+        conv = "" if ra["converged"] and rb["converged"] else " (not converged)"
+        print(f"{n:40s} {ra['iterations']:4d}>{rb['iterations']:<5d} "
+              f"{ra['sweeps']:5d}>{rb['sweeps']:<5d} {ta:8.1f}>{tb:<8.1f} {ta / tb:7.2f} "
+              f"{d[0]:8.1e} {d[1]:8.1e}{conv}")
+    for ref_pat, sub_pat in (a.ref or []):
+        for n in sorted(B):
+            if re.search(sub_pat, n):
+                rn = re.sub(sub_pat, ref_pat, n)
+                for label, out in (("base", a.base), ("new", a.new)):
+                    pr, pn = profile(a.new, rn), profile(out, n)
+                    if pr is not None and pn is not None and pr.shape == pn.shape:
+                        g, t = change(pr, pn)
+                        print(f"{n} ({label}) vs {rn} (new): dphi_g {g:.2e} dphi_tot {t:.2e}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -294,6 +389,10 @@ def main():
     r.add_argument("--source-root", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--only", default=".")
+    r.add_argument("--exclude", default=None, help="skip cases whose name or group matches")
+    r.add_argument("--dsa-only", action="store_true", help="skip the cases without WGDSA")
+    r.add_argument("--fine-delta", action="store_true", help="multigrid cases with fine delta")
+    r.add_argument("--profiles", action="store_true", help="save layer-averaged group fluxes")
     r.add_argument("--max-est", type=float, default=None, help="skip cases estimated longer (min)")
     r.add_argument("--repeats", type=int, default=3)
     r.add_argument("--repeat-below", type=float, default=10.0, help="repeat cases up to N min")
@@ -305,12 +404,20 @@ def main():
     r.add_argument("--max-ranks", type=int, default=None, help="cap every case's rank count")
     s = sub.add_parser("summary")
     s.add_argument("--out", required=True)
+    c = sub.add_parser("compare")
+    c.add_argument("--base", required=True)
+    c.add_argument("--new", required=True)
+    c.add_argument("--ref", nargs=2, action="append", metavar=("REF", "PATTERN"),
+                   help="also compare cases matching PATTERN with the case named by substituting "
+                        "REF (regex replacement) in the new set")
     sub.add_parser("list")
     a = ap.parse_args()
     if a.cmd == "run":
         run(a)
     elif a.cmd == "summary":
         summary(a)
+    elif a.cmd == "compare":
+        compare(a)
     else:
         for c in cases():
             print(f"{c['group']:8s} {c['name']:34s} ranks {c['ranks']:3d} "
